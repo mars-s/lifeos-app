@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { startRecording, type Recorder } from "../platform/activity";
+import { sameValue, startRecording, type Recorder } from "../platform/activity";
 import { ownerQuery, workerMutation } from "../platform/access";
 import { requireCapability } from "../platform/workers";
 import { parseIsoDate } from "../../shared/date";
@@ -193,7 +193,7 @@ const syncTasks = async (
     const thingsWins = reconcile(face, mine, existing.things?.seen, pending && (await hasLiveOperation(ctx, existing._id)));
     const fields = { ...taskFieldsFrom(face, thingsWins, existing, task.modifiedAt), labelIds: labelsFor(task.tags) };
     if (await record.patch("tasks", existing._id, fields)) counts.updated += 1;
-    await ctx.db.patch("tasks", existing._id, { things: link });
+    if (!sameValue(existing.things, link)) await ctx.db.patch("tasks", existing._id, { things: link });
   }
   const open = await ctx.db
     .query("tasks")
@@ -206,7 +206,7 @@ const syncTasks = async (
     const live = await hasLiveOperation(ctx, task._id);
     const fields = taskFieldsFrom(face, reconcile(face, mine, task.things.seen, live), task, now);
     if (await record.patch("tasks", task._id, fields)) counts.departed += 1;
-    await ctx.db.patch("tasks", task._id, { things: { ...task.things, seen: face } });
+    if (!sameValue(task.things.seen, face)) await ctx.db.patch("tasks", task._id, { things: { ...task.things, seen: face } });
   }
   return counts;
 };
