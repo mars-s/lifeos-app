@@ -19,7 +19,14 @@ function run() {
     const items = app.lists.byId(id).toDos;
     return { ...column(items), projects: items.project().map(idOf) };
   };
+  const projects = column(app.projects);
+  const projectToDos = projects.ids.map((id) => {
+    const toDos = column(app.projects.byId(id).toDos);
+    return { ...toDos, projects: toDos.ids.map(() => id) };
+  });
+  const logbook = app.lists.byId("TMLogbookListSource").toDos;
   return JSON.stringify({
+    today: civil(new Date()),
     lists: {
       today: list("TMTodayListSource"),
       inbox: list("TMInboxListSource"),
@@ -27,8 +34,10 @@ function run() {
       someday: list("TMSomedayListSource"),
       anytime: list("TMNextListSource"),
     },
-    projects: column(app.projects),
+    projects,
+    projectToDos,
     areas: { ids: app.areas.id(), titles: app.areas.name() },
     trash: app.lists.byId("TMTrashListSource").toDos.id(),
+    logbook: { ids: logbook.id(), statuses: logbook.status() },
   });
 }

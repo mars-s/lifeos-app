@@ -4,7 +4,7 @@ import { ResultAsync } from "neverthrow";
 import type { RawThings } from "./snapshot.ts";
 
 const run = promisify(execFile);
-const READER = new URL("./read-things.jxa.js", import.meta.url).pathname;
+const READER = new URL("../jxa/read-things.js", import.meta.url).pathname;
 
 export type ReadError = { readonly kind: "things_unreadable"; readonly detail: string };
 export type TokenError = { readonly kind: "token_missing" };

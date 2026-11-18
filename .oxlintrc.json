@@ -26,7 +26,7 @@
     "**/*.gen.ts",
     "apps/mobile/src/components/ui/**",
     "apps/mobile/src/lib/kit.tsx",
-    "apps/things-sync/src/*.jxa.js"
+    "apps/things-sync/jxa/**"
   ],
   "rules": {
     "react/react-in-jsx-scope": "off",
