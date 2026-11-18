@@ -66,7 +66,7 @@ One unit of background work.
 
 | Field | Type |
 | --- | --- |
-| `job` | `{ kind: "things", payload: { op, entity, thingsId?, set } }` or `{ kind: "agent", payload: { request } }` |
+| `job` | `{ kind: "things", payload: { op, entity, thingsId?, creatingSince? } }` or `{ kind: "agent", payload: { request } }`. A Things Operation carries no field values: the Worker pushes what the record holds when it applies. `creatingSince` marks a create step that was handed out, so an interrupted create is never repeated. |
 | `idempotencyKey` | Unique per logical piece of work |
 | `status` | `queued { availableAt }`, `claimed { workerId, leaseUntil, heartbeatAt }`, `done { at, receipt }` or `failed { at, error }` |
 | `attempts` | Claims so far |
@@ -76,6 +76,7 @@ One unit of background work.
 | `by_idempotency_key` | Enqueue returns the existing Job for a repeated key |
 | `by_kind_status_available` (`job.kind`, `status.kind`, `status.availableAt`) | Claim the oldest queued Job of a kind whose retry delay has passed |
 | `by_kind_status_lease` (`job.kind`, `status.kind`, `status.leaseUntil`) | Claim a Job whose lease expired |
+| `by_entity_status` (`job.payload.entity.id`, `status.kind`) | Whether a Task has a Things Operation still queued or claimed, so a snapshot keeps the edit it is pushing |
 
 `claim` returns the Job with its attempt number. `heartbeat`, `complete` and `fail` must name that attempt, so a stale attempt cannot finish a Job its Worker has claimed again. Each kind sets its own limits in `jobKinds` (`platform/jobs.ts`): `things` allows 5 attempts with a 60 second lease, `agent` allows 1 attempt with a 15 minute lease. A failed attempt with `retry: true` waits 5 seconds, doubling up to 5 minutes. An expired lease returns the Job to whichever Worker claims next. After the last attempt the Job fails with `lease_expired`.
 
@@ -115,7 +116,8 @@ No indexes: the guard reads the row by the id the session holds.
 | `status` | `open`, `completed { at }` or `canceled { at }` | Things |
 | `trashedAt` | Optional moment | Things |
 | `order` | Order Key inside its parent | LifeOS |
-| `things` | Optional `{ id, list, index, modifiedAt }`: the Things id, the Things list it sits in and its position there | Things Bridge |
+| `things` | Optional `{ id, list, index, modifiedAt, seen? }`: the Things id, the Things list it sits in, its position there, and `seen`, the Things-owned fields as Things last reported them (see below) | Things Bridge |
+| `thingsRefusal` | Optional `{ at, reason, fields }`: the last LifeOS edit Things did not take, and why (`things_changed`, `unsupported`, `failed`, `missing`, `interrupted`). Cleared by the next Operation that applies. | Things Bridge |
 
 | Index | Serves |
 | --- | --- |
@@ -223,7 +225,7 @@ One search across modules: a search index on `title` for `tasks` and `projects`,
 
 1. A public mutation built with `changeMutation` (`platform/change.ts`) resolves the actor. With no `agentRun` argument the actor is Avi. With `agentRun: { token, jobId }` it must be a claimed `agent` Job held by that Worker.
 2. The handler validates its input and returns a `Result`. It writes only through the recorder (`platform/activity.ts`), which records each insert, patch and delete in `activityChanges` under one `activity` row.
-3. When the action changed a field listed in `thingsOwnedFields` (`planner/tables.ts`) and the actor is not Things, the recorder enqueues one `things` Job per record, keyed `things:<activityId>:<recordId>`, carrying only the changed Things-owned fields.
+3. When the action changed a field listed in `thingsOwnedFields` (`planner/tables.ts`) and the actor is not Things, the recorder enqueues one `things` Job per record, keyed `things:<activityId>:<recordId>`. The Job names the record and the operation only. `docs/things-bridge.md` says how it reaches Things.
 4. The mutation returns `serialise(result)` with the `activityId`, so the client can offer undo.
 
 Undo (`platform/undo:undo` and `undoRun`) checks that every touched record still holds the values the action left. If a later action changed them, it refuses with `changed_since` and writes nothing. Undoing a create is refused the same way while the record has Checklist Items, Work Blocks or links that the undo would not also remove. Otherwise undo writes the inverse as a new Activity row, which queues the inverse Things Operation too. A record the undone actions both created and deleted is skipped. Undo refuses to undo an undo or a Things snapshot. `undoRun` refuses with `run_active` while the run's Job is still claimed, and an Agent Run can act only while its lease holds.
@@ -234,7 +236,9 @@ Undo (`platform/undo:undo` and `undoRun`) checks that every touched record still
 
 - A snapshot with an invalid date is refused. A snapshot with no Areas and no Tasks is refused when the last one had some, so a Things hiccup cannot complete the whole mirror.
 - Linked records get only their Things-owned fields patched. Estimates, Checklist Items, Work Blocks, Order Keys, colours and the This Evening flag (while the date is unchanged) survive.
-- A linked open Task or Project leaves Things when it is missing from the snapshot or sits in the snapshot's `trash` list. It moves to Trash when its id is in `trash`, and is completed otherwise. Things scripting does not say whether a Task that left was completed or canceled, so it is recorded as completed. An Area missing from the snapshot moves to Trash. Nothing is deleted.
+- The Worker sends the reader's raw output (`apps/things-sync/jxa/read-things.js`), and `planner/thingsRead.ts` maps it. Open to-dos inside a Project are read from the Project too, because Things lists the to-dos of a Someday Project in none of its five lists.
+- Each Task field is a three-way merge of LifeOS, Things and `things.seen`. When Things changed a field since `seen`, Things wins. When only LifeOS changed it and a Things Operation for the Task is still queued or claimed, LifeOS keeps its value for the Operation to push. Otherwise Things wins, so no edit waits forever. `seen` then becomes what this snapshot says.
+- A linked open Task leaves Things when it is missing from the snapshot or sits in its `trash` list. In `trash` it moves to Trash. In the Logbook it takes the Logbook status, completed or canceled. In neither, it was deleted in Things and moves to Trash. A Project that leaves takes its Logbook status, or completed. An Area missing from the snapshot moves to Trash. Nothing is deleted.
 - A record that comes back to Things is restored by the next snapshot.
 - Changes are recorded as one Activity row with the actor Things, and queue no Things Operations. An unchanged snapshot records nothing.
 
@@ -244,7 +248,7 @@ Undo (`platform/undo:undo` and `undoRun`) checks that every touched record still
 - **Undo refuses rather than merges.** When a later action touched the same fields, a silent overwrite would lose Avi's later edit. The error names the record, so the UI can say why.
 - **Work Blocks are removed with a timestamp, not deleted.** Convex cannot re-insert a row with its old id. A hard delete would break undo of every earlier change to that block.
 - **Today order comes from Things.** A Task in Things' Today list sorts by its Things position (`things.index`), then the rest by date, Deadline and Order Key. A LifeOS overlay key for Today (`todayOrder`) arrives with drag to reorder.
-- **Queued Things Operations wait for the outbound Worker.** Nothing applies them yet. A Things snapshot can overwrite the field first, so the Worker must read the record's current values when it claims a Job, not trust `set`, and must fail Jobs queued before it shipped.
+- **A Things Operation carries no values.** The Worker pushes what the Task holds when it applies, so a retried or older Operation can never write a stale value. When the outbound Worker shipped on 18 November 2026 the `jobs` table was empty, so no backlog needed failing.
 - **Lease expiry happens at claim time.** `claim` takes expired Jobs as well as queued ones, so no cron is needed and an expired Job is reclaimed the moment a Worker asks.
 - **Planner tables are plain folders in the main app, not Convex components.** Components isolate tables, which would block cross-module links and shared Activity (`docs/architecture.md`).
 - **Every public function checks the caller in one place.** `platform/access.ts` builds every public query and mutation, so a new function cannot forget the owner check (#17).
