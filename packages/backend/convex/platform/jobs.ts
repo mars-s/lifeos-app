@@ -60,26 +60,31 @@ const claimableOf = async (ctx: MutationCtx, kind: JobKind, now: number) => {
   return null;
 };
 
+export const claimNext = async (ctx: MutationCtx, worker: Doc<"workers">, kinds: readonly JobKind[]) => {
+  const now = Date.now();
+  for (const kind of kinds) {
+    const job = await claimableOf(ctx, kind, now);
+    if (!job) continue;
+    const leaseUntil = now + jobKinds[kind].leaseMs;
+    const attempts = job.attempts + 1;
+    await ctx.db.patch("jobs", job._id, {
+      status: { kind: "claimed", workerId: worker._id, leaseUntil, heartbeatAt: now },
+      attempts,
+    });
+    return { ...job, attempts, leaseUntil };
+  }
+  return null;
+};
+
 export const claim = workerMutation({
   args: {},
   handler: async (ctx, _args, worker) => {
-    const now = Date.now();
-    for (const kind of worker.capabilities) {
-      const job = await claimableOf(ctx, kind, now);
-      if (!job) continue;
-      const leaseUntil = now + jobKinds[kind].leaseMs;
-      const attempts = job.attempts + 1;
-      await ctx.db.patch("jobs", job._id, {
-        status: { kind: "claimed", workerId: worker._id, leaseUntil, heartbeatAt: now },
-        attempts,
-      });
-      return { jobId: job._id, job: job.job, attempts, leaseUntil };
-    }
-    return null;
+    const job = await claimNext(ctx, worker, worker.capabilities);
+    return job && { jobId: job._id, job: job.job, attempts: job.attempts, leaseUntil: job.leaseUntil };
   },
 });
 
-const heldBy = async (ctx: MutationCtx, worker: Doc<"workers">, jobId: Id<"jobs">, attempt: number) => {
+export const heldBy = async (ctx: MutationCtx, worker: Doc<"workers">, jobId: Id<"jobs">, attempt: number) => {
   const job = await ctx.db.get("jobs", jobId);
   const held = job?.status.kind === "claimed" && job.status.workerId === worker._id && job.attempts === attempt;
   return held ? ok<Doc<"jobs">, JobError>(job) : err<Doc<"jobs">, JobError>({ kind: "not_claimed", jobId });
@@ -105,25 +110,30 @@ export const complete = workerMutation({
   handler: async (ctx, { jobId, attempt, receipt }, worker) =>
     serialise(
       await (await heldBy(ctx, worker, jobId, attempt)).asyncMap(async () => {
-        await ctx.db.patch("jobs", jobId, { status: { kind: "done", at: Date.now(), receipt } });
+        await finishJob(ctx, jobId, receipt);
         return { jobId };
       }),
     ),
 });
 
+export const finishJob = (ctx: MutationCtx, jobId: Id<"jobs">, receipt: unknown) =>
+  ctx.db.patch("jobs", jobId, { status: { kind: "done", at: Date.now(), receipt } });
+
+export const releaseJob = async (ctx: MutationCtx, job: Doc<"jobs">, error: string, retry: boolean) => {
+  const now = Date.now();
+  const retrying = retry && job.attempts < jobKinds[job.job.kind].maxAttempts;
+  await ctx.db.patch("jobs", job._id, {
+    status: retrying ? { kind: "queued", availableAt: now + retryDelayMs(job.attempts) } : { kind: "failed", at: now, error },
+  });
+  return retrying;
+};
+
 export const fail = workerMutation({
   args: { jobId: v.id("jobs"), attempt: v.number(), error: v.string(), retry: v.boolean() },
   handler: async (ctx, { jobId, attempt, error, retry }, worker) =>
     serialise(
-      await (await heldBy(ctx, worker, jobId, attempt)).asyncMap(async (job) => {
-        const now = Date.now();
-        const retrying = retry && job.attempts < jobKinds[job.job.kind].maxAttempts;
-        await ctx.db.patch("jobs", jobId, {
-          status: retrying
-            ? { kind: "queued", availableAt: now + retryDelayMs(job.attempts) }
-            : { kind: "failed", at: now, error },
-        });
-        return { retrying };
-      }),
+      await (await heldBy(ctx, worker, jobId, attempt)).asyncMap(async (job) => ({
+        retrying: await releaseJob(ctx, job, error, retry),
+      })),
     ),
 });

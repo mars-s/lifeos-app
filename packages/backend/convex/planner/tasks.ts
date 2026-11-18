@@ -20,6 +20,7 @@ import {
   type PlannerError,
 } from "./model";
 import { vParent, vWhen } from "./tables";
+import { thingsStateOf } from "./thingsFace";
 
 const CARD_LIMIT = 500;
 
@@ -169,6 +170,11 @@ export const card = ownerQuery({
         .withIndex("by_task_start", (q) => q.eq("taskId", taskId))
         .take(CARD_LIMIT),
     ]);
-    return { ...task, checklist, workBlocks: blocks.filter((block) => block.removedAt === undefined) };
+    return {
+      ...task,
+      thingsState: thingsStateOf(task),
+      checklist,
+      workBlocks: blocks.filter((block) => block.removedAt === undefined),
+    };
   },
 });

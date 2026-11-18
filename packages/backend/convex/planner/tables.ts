@@ -34,17 +34,56 @@ export const vThingsList = v.union(
 
 const vThingsLink = v.object({ id: v.string(), index: v.number() });
 
+export const vThingsFace = v.object({
+  title: v.string(),
+  notes: v.string(),
+  when: v.union(
+    v.object({ kind: v.literal("inbox") }),
+    v.object({ kind: v.literal("anytime") }),
+    v.object({ kind: v.literal("someday") }),
+    v.object({ kind: v.literal("scheduled"), date: v.string() }),
+  ),
+  deadline: v.union(v.string(), v.null()),
+  container: v.union(
+    v.object({ kind: v.literal("loose") }),
+    v.object({ kind: v.literal("area"), areaId: v.id("areas") }),
+    v.object({ kind: v.literal("project"), projectId: v.id("projects") }),
+  ),
+  status: v.union(v.literal("open"), v.literal("completed"), v.literal("canceled")),
+  trashed: v.boolean(),
+});
+
+export const thingsFaceKeys = ["title", "notes", "when", "deadline", "container", "status", "trashed"] as const;
+
+export const vThingsFaceKey = v.union(...thingsFaceKeys.map((key) => v.literal(key)));
+
+export const vThingsRefusal = v.object({
+  at: v.number(),
+  reason: v.union(
+    v.literal("things_changed"),
+    v.literal("unsupported"),
+    v.literal("failed"),
+    v.literal("missing"),
+    v.literal("interrupted"),
+  ),
+  fields: v.array(vThingsFaceKey),
+});
+
 const vTaskThingsLink = v.object({
   id: v.string(),
   list: vThingsList,
   index: v.number(),
   modifiedAt: v.number(),
+  seen: v.optional(vThingsFace),
 });
 
 export type When = Infer<typeof vWhen>;
 export type Status = Infer<typeof vStatus>;
 export type Parent = Infer<typeof vParent>;
 export type Colour = Infer<typeof vColour>;
+export type ThingsFace = Infer<typeof vThingsFace>;
+export type ThingsFaceKey = Infer<typeof vThingsFaceKey>;
+export type ThingsRefusal = Infer<typeof vThingsRefusal>;
 
 export const thingsOwnedFields = {
   areas: ["title", "trashedAt"],
@@ -103,6 +142,7 @@ export const plannerTables = {
     trashedAt: v.optional(v.number()),
     order: v.string(),
     things: v.optional(vTaskThingsLink),
+    thingsRefusal: v.optional(vThingsRefusal),
   })
     .index("by_things_id", ["things.id"])
     .index("by_trashed_status_when", ["trashedAt", "status.kind", "when.kind", "when.date"])

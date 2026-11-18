@@ -1,4 +1,4 @@
-import { ConvexError, v, type Infer } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { startRecording, type Recorder } from "../platform/activity";
@@ -6,95 +6,27 @@ import { ownerQuery, workerMutation } from "../platform/access";
 import { requireCapability } from "../platform/workers";
 import { parseIsoDate } from "../../shared/date";
 import { keyAfter, lastTaskOrder } from "./model";
-import { colours, vThingsList, vWhen, type Parent, type Status, type When } from "./tables";
+import { colours, type ThingsFace } from "./tables";
+import {
+  differingKeys,
+  faceOf,
+  hasLiveOperation,
+  linkedIds,
+  parentFrom,
+  reconcile,
+  statusFrom,
+  taskFieldsFrom,
+  whenFrom,
+  type LinkedIds,
+} from "./thingsFace";
+import { toSnapshot, vRawThings, type ThingsSnapshot } from "./thingsRead";
+import { advance, claimOperation as claim, vStep, vStepOutput, waitingCount } from "./thingsPush";
 
-const vThingsStatus = v.union(v.literal("open"), v.literal("completed"), v.literal("canceled"));
-
-export const vThingsSnapshot = v.object({
-  areas: v.array(v.object({ thingsId: v.string(), title: v.string(), index: v.number() })),
-  projects: v.array(
-    v.object({
-      thingsId: v.string(),
-      title: v.string(),
-      notes: v.string(),
-      status: vThingsStatus,
-      when: vWhen,
-      deadline: v.optional(v.string()),
-      tags: v.array(v.string()),
-      areaThingsId: v.optional(v.string()),
-      index: v.number(),
-      modifiedAt: v.number(),
-    }),
-  ),
-  tasks: v.array(
-    v.object({
-      thingsId: v.string(),
-      title: v.string(),
-      notes: v.string(),
-      status: vThingsStatus,
-      when: vWhen,
-      deadline: v.optional(v.string()),
-      tags: v.array(v.string()),
-      projectThingsId: v.optional(v.string()),
-      areaThingsId: v.optional(v.string()),
-      list: vThingsList,
-      index: v.number(),
-      modifiedAt: v.number(),
-    }),
-  ),
-  trash: v.array(v.string()),
-});
-
-export type ThingsSnapshot = Infer<typeof vThingsSnapshot>;
-type ThingsStatus = Infer<typeof vThingsStatus>;
 type Counts = { inserted: number; updated: number; departed: number };
 
 const DEPARTURE_SCAN_LIMIT = 5000;
 
 const emptyCounts = () => ({ inserted: 0, updated: 0, departed: 0 }) satisfies Counts;
-
-const statusFrom = (incoming: ThingsStatus, current: Status | undefined, at: number) =>
-  incoming === "open"
-    ? ({ kind: "open" } satisfies Status)
-    : current?.kind === incoming
-      ? current
-      : ({ kind: incoming, at } satisfies Status);
-
-const whenFrom = (incoming: When, current: When | undefined) =>
-  incoming.kind === "scheduled" && current?.kind === "scheduled" && current.date === incoming.date
-    ? { ...incoming, evening: current.evening }
-    : incoming;
-
-const departureFor = (thingsId: string, trash: ReadonlySet<string>, now: number) =>
-  trash.has(thingsId) ? { trashedAt: now } : { status: { kind: "completed" as const, at: now } };
-
-const linkedIds = (ctx: MutationCtx) => {
-  const areas = new Map<string, Id<"areas"> | undefined>();
-  const projects = new Map<string, Id<"projects"> | undefined>();
-  const area = async (thingsId: string | undefined) => {
-    if (!thingsId) return undefined;
-    if (!areas.has(thingsId)) {
-      const found = await ctx.db
-        .query("areas")
-        .withIndex("by_things_id", (q) => q.eq("things.id", thingsId))
-        .unique();
-      areas.set(thingsId, found?._id);
-    }
-    return areas.get(thingsId);
-  };
-  const project = async (thingsId: string | undefined) => {
-    if (!thingsId) return undefined;
-    if (!projects.has(thingsId)) {
-      const found = await ctx.db
-        .query("projects")
-        .withIndex("by_things_id", (q) => q.eq("things.id", thingsId))
-        .unique();
-      projects.set(thingsId, found?._id);
-    }
-    return projects.get(thingsId);
-  };
-  return { area, project };
-};
 
 const syncLabels = async (ctx: MutationCtx, record: Recorder, names: Iterable<string>) => {
   const ids = new Map<string, Id<"labels">>();
@@ -149,13 +81,14 @@ const syncProjects = async (
   ctx: MutationCtx,
   record: Recorder,
   snapshot: ThingsSnapshot,
-  ids: ReturnType<typeof linkedIds>,
+  ids: LinkedIds,
   labelsFor: (tags: string[]) => Id<"labels">[],
   now: number,
 ) => {
   const counts = emptyCounts();
   const seen = new Set<string>();
   const trash = new Set(snapshot.trash);
+  const logbook = new Map(snapshot.logbook.map(({ thingsId, status }) => [thingsId, status]));
   for (const project of snapshot.projects.filter(({ thingsId }) => !trash.has(thingsId))) {
     seen.add(project.thingsId);
     const link = { id: project.thingsId, index: project.index };
@@ -197,80 +130,83 @@ const syncProjects = async (
   for (const project of await ctx.db.query("projects").take(DEPARTURE_SCAN_LIMIT)) {
     if (!project.things || seen.has(project.things.id)) continue;
     if (project.status.kind !== "open" || project.trashedAt !== undefined) continue;
-    await record.patch("projects", project._id, departureFor(project.things.id, trash, now));
+    const departure = trash.has(project.things.id)
+      ? { trashedAt: now }
+      : { status: { kind: logbook.get(project.things.id) ?? "completed", at: now } };
+    await record.patch("projects", project._id, departure);
     counts.departed += 1;
   }
   return counts;
 };
 
-const parentFrom = async (
-  task: ThingsSnapshot["tasks"][number],
-  ids: ReturnType<typeof linkedIds>,
-  current: Parent | undefined,
-) => {
-  const projectId = await ids.project(task.projectThingsId);
-  if (projectId) {
-    const headingId = current?.kind === "project" && current.projectId === projectId ? current.headingId : undefined;
-    return { kind: "project", projectId, ...(headingId ? { headingId } : {}) } satisfies Parent;
-  }
-  const areaId = await ids.area(task.areaThingsId);
-  return areaId ? ({ kind: "area", areaId } satisfies Parent) : ({ kind: "loose" } satisfies Parent);
+const departedFace = (face: ThingsFace, thingsId: string, trash: ReadonlySet<string>, logbook: ReadonlyMap<string, "completed" | "canceled">) => {
+  const closed = logbook.get(thingsId);
+  return closed && !trash.has(thingsId) ? { ...face, status: closed } : { ...face, trashed: true };
 };
 
 const syncTasks = async (
   ctx: MutationCtx,
   record: Recorder,
   snapshot: ThingsSnapshot,
-  ids: ReturnType<typeof linkedIds>,
+  ids: LinkedIds,
   labelsFor: (tags: string[]) => Id<"labels">[],
   now: number,
 ) => {
   const counts = emptyCounts();
-  const seen = new Set<string>();
+  const present = new Set<string>();
   const trash = new Set(snapshot.trash);
+  const logbook = new Map(snapshot.logbook.map(({ thingsId, status }) => [thingsId, status]));
   for (const task of snapshot.tasks.filter(({ thingsId }) => !trash.has(thingsId))) {
-    seen.add(task.thingsId);
-    const link = { id: task.thingsId, list: task.list, index: task.index, modifiedAt: task.modifiedAt };
+    present.add(task.thingsId);
+    const face = {
+      title: task.title,
+      notes: task.notes,
+      when: task.when.kind === "scheduled" ? { kind: "scheduled", date: task.when.date } : { kind: task.when.kind },
+      deadline: task.deadline ?? null,
+      container: await ids.container(task),
+      status: task.status,
+      trashed: false,
+    } satisfies ThingsFace;
     const existing = await ctx.db
       .query("tasks")
       .withIndex("by_things_id", (q) => q.eq("things.id", task.thingsId))
       .unique();
-    const owned = {
-      title: task.title,
-      notes: task.notes,
-      when: whenFrom(task.when, existing?.when),
-      deadline: task.deadline,
-      parent: await parentFrom(task, ids, existing?.parent),
-      labelIds: labelsFor(task.tags),
-      status: statusFrom(task.status, existing?.status, task.modifiedAt),
-      trashedAt: undefined,
-    };
+    const link = { id: task.thingsId, list: task.list, index: task.index, modifiedAt: task.modifiedAt, seen: face };
     if (!existing) {
-      const { deadline, trashedAt: _trashed, ...required } = owned;
+      const parent = parentFrom(face.container, undefined);
       await record.insert("tasks", {
-        ...required,
-        ...(deadline ? { deadline } : {}),
-        order: keyAfter(await lastTaskOrder(ctx, owned.parent)),
+        title: task.title,
+        notes: task.notes,
+        when: task.when,
+        ...(task.deadline ? { deadline: task.deadline } : {}),
+        parent,
+        labelIds: labelsFor(task.tags),
+        status: statusFrom(task.status, undefined, task.modifiedAt),
+        order: keyAfter(await lastTaskOrder(ctx, parent)),
         things: link,
       });
       counts.inserted += 1;
       continue;
     }
-    if (await record.patch("tasks", existing._id, owned)) counts.updated += 1;
-    const sameLink =
-      existing.things?.list === link.list &&
-      existing.things.index === link.index &&
-      existing.things.modifiedAt === link.modifiedAt;
-    if (!sameLink) await ctx.db.patch("tasks", existing._id, { things: link });
+    const mine = faceOf(existing);
+    const pending = differingKeys(mine, existing.things?.seen ?? face).length > 0;
+    const thingsWins = reconcile(face, mine, existing.things?.seen, pending && (await hasLiveOperation(ctx, existing._id)));
+    const fields = { ...taskFieldsFrom(face, thingsWins, existing, task.modifiedAt), labelIds: labelsFor(task.tags) };
+    if (await record.patch("tasks", existing._id, fields)) counts.updated += 1;
+    await ctx.db.patch("tasks", existing._id, { things: link });
   }
   const open = await ctx.db
     .query("tasks")
     .withIndex("by_trashed_status_when", (q) => q.eq("trashedAt", undefined).eq("status.kind", "open"))
     .take(DEPARTURE_SCAN_LIMIT);
   for (const task of open) {
-    if (!task.things || seen.has(task.things.id)) continue;
-    await record.patch("tasks", task._id, departureFor(task.things.id, trash, now));
-    counts.departed += 1;
+    if (!task.things || present.has(task.things.id)) continue;
+    const mine = faceOf(task);
+    const face = departedFace(task.things.seen ?? mine, task.things.id, trash, logbook);
+    const live = await hasLiveOperation(ctx, task._id);
+    const fields = taskFieldsFrom(face, reconcile(face, mine, task.things.seen, live), task, now);
+    if (await record.patch("tasks", task._id, fields)) counts.departed += 1;
+    await ctx.db.patch("tasks", task._id, { things: { ...task.things, seen: face } });
   }
   return counts;
 };
@@ -311,15 +247,27 @@ const applySnapshot = async (ctx: MutationCtx, snapshot: ThingsSnapshot) => {
   const previous = await ctx.db.query("thingsSync").first();
   if (previous) await ctx.db.replace("thingsSync", previous._id, state);
   else await ctx.db.insert("thingsSync", state);
-  return { areas, projects, tasks };
+  return { areas, projects, tasks, syncedAt: now, waiting: await waitingCount(ctx) };
 };
 
 export const sync = workerMutation({
-  args: { snapshot: vThingsSnapshot },
-  handler: async (ctx, { snapshot }, worker) => {
+  args: { raw: vRawThings },
+  handler: async (ctx, { raw }, worker) => {
     requireCapability(worker, "things");
-    return applySnapshot(ctx, snapshot);
+    const snapshot = toSnapshot(raw);
+    if (snapshot.isErr()) throw new ConvexError(`This Things snapshot could not be read: ${JSON.stringify(snapshot.error)}.`);
+    return applySnapshot(ctx, snapshot.value);
   },
+});
+
+export const claimOperation = workerMutation({
+  args: {},
+  handler: (ctx, _args, worker) => claim(ctx, requireCapability(worker, "things")),
+});
+
+export const advanceOperation = workerMutation({
+  args: { jobId: v.id("jobs"), attempt: v.number(), step: vStep, output: vStepOutput },
+  handler: (ctx, args, worker) => advance(ctx, requireCapability(worker, "things"), args),
 });
 
 export const status = ownerQuery({

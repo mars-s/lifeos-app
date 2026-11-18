@@ -1,21 +1,39 @@
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { ResultAsync } from "neverthrow";
-import type { RawThings } from "./snapshot.ts";
 
 const run = promisify(execFile);
-const READER = new URL("../jxa/read-things.js", import.meta.url).pathname;
+const script = (name: string) => readFileSync(new URL(`../jxa/${name}`, import.meta.url), "utf8");
+const READER = script("read-things.js");
+const APPLIER = script("apply-operation.js");
 
 export type ReadError = { readonly kind: "things_unreadable"; readonly detail: string };
 export type TokenError = { readonly kind: "token_missing" };
 
 const detailOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const osascript = (source: string, args: string[]) =>
+  new Promise<string>((resolve, reject) => {
+    const child = execFile("osascript", ["-l", "JavaScript", "-", ...args], { maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || error.message)) : resolve(stdout),
+    );
+    child.stdin?.end(source);
+  });
+
 export const readThings = () =>
   ResultAsync.fromPromise(
-    run("osascript", ["-l", "JavaScript", READER], { maxBuffer: 32 * 1024 * 1024 }),
+    osascript(READER, []),
     (error) => ({ kind: "things_unreadable", detail: detailOf(error) }) satisfies ReadError,
-  ).map(({ stdout }) => JSON.parse(stdout) as RawThings);
+  ).map((stdout) => JSON.parse(stdout) as unknown);
+
+export const applyStep = async (step: unknown) => {
+  try {
+    return JSON.parse(await osascript(APPLIER, [JSON.stringify(step)])) as unknown;
+  } catch (error) {
+    return { kind: "failed", message: detailOf(error).slice(0, 500) };
+  }
+};
 
 export const readSyncToken = () => {
   const fromEnv = process.env.LIFEOS_THINGS_SYNC_TOKEN;

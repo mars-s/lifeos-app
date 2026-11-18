@@ -1,5 +1,6 @@
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { thingsStateOf } from "./thingsFace";
 
 const CHECKLIST_LIMIT = 100;
 const CONTAINER_LIMIT = 200;
@@ -49,6 +50,7 @@ export const enrich = async (ctx: QueryCtx, tasks: Doc<"tasks">[]) => {
     return {
       ...task,
       context: project?.title ?? area?.title,
+      thingsState: thingsStateOf(task),
       area: area && areaSummary(area),
       project: project && projectSummary(project),
       labels: task.labelIds.flatMap((id) => {

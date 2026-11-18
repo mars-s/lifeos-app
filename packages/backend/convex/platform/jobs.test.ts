@@ -5,7 +5,7 @@ import { newBackend, registerWorker, unwrap } from "../backend.test-utils";
 
 const thingsJobFor = (id: Id<"tasks">) => ({
   kind: "things" as const,
-  payload: { op: "update" as const, entity: { table: "tasks" as const, id }, set: { title: "Walk" } },
+  payload: { op: "update" as const, entity: { table: "tasks" as const, id } },
 });
 
 beforeEach(() => {

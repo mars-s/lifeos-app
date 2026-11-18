@@ -34,7 +34,7 @@ test("Things' own Today order leads, and each Task carries its Project or Area a
   const token = await registerWorker(t, "things", ["things"]);
   await t.mutation(api.planner.things.sync, {
     token,
-    snapshot: snapshotOf({
+    raw: snapshotOf({
       areas: [{ thingsId: "A1", title: "University", index: 0 }],
       projects: [
         {

@@ -9,7 +9,7 @@ const scheduled = (date: string, evening = false) => ({ kind: "scheduled" as con
 const setup = async () => {
   const t = await newBackend();
   const token = await registerWorker(t, "things", ["things"]);
-  const sync = (snapshot: ReturnType<typeof snapshotOf>) => t.mutation(api.planner.things.sync, { token, snapshot });
+  const sync = (snapshot: ReturnType<typeof snapshotOf>) => t.mutation(api.planner.things.sync, { token, raw: snapshot });
   const taskByThingsId = (thingsId: string) =>
     t.run(async (ctx) => {
       const task = await ctx.db
@@ -48,7 +48,7 @@ test("a second identical snapshot reports no changes and records no Activity", a
   const snapshot = snapshotOf({ areas: [area], tasks: [walk] });
   await sync(snapshot);
   const activityBefore = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length);
-  expect(await sync(snapshot)).toEqual({
+  expect(await sync(snapshot)).toMatchObject({
     areas: { inserted: 0, updated: 0, departed: 0 },
     projects: { inserted: 0, updated: 0, departed: 0 },
     tasks: { inserted: 0, updated: 0, departed: 0 },
@@ -100,7 +100,7 @@ test("Things wins over a pending LifeOS edit to a Things-owned field, and inboun
   expect(await drainJobs(t, token)).toEqual([]);
 });
 
-test("a Task that leaves Things is completed, or trashed if it sits in Things' Trash, never deleted", async () => {
+test("a Task that leaves Things takes its Logbook status, or is trashed if it sits in Things' Trash, never deleted", async () => {
   const { t, sync, taskByThingsId, card } = await setup();
   const errand = thingsTask("T2", "Post letter");
   await sync(snapshotOf({ areas: [area], tasks: [walk, errand] }));
@@ -108,11 +108,12 @@ test("a Task that leaves Things is completed, or trashed if it sits in Things' T
   const errandId = (await taskByThingsId("T2"))!;
   unwrap(await t.mutation(api.planner.tasks.setEstimate, { taskId: walkId, minutes: 30 }));
 
-  const result = await sync(snapshotOf({ areas: [area], trash: ["T2"] }));
+  const gone = snapshotOf({ areas: [area], trash: ["T2"], logbook: [{ thingsId: "T1", status: "completed" }] });
+  const result = await sync(gone);
   expect(result.tasks).toEqual({ inserted: 0, updated: 0, departed: 2 });
   expect(await card(walkId)).toMatchObject({ status: { kind: "completed" }, estimateMinutes: 30 });
   expect(await card(errandId)).toMatchObject({ status: { kind: "open" }, trashedAt: expect.any(Number) });
-  expect((await sync(snapshotOf({ areas: [area], trash: ["T2"] }))).tasks).toEqual({ inserted: 0, updated: 0, departed: 0 });
+  expect((await sync(gone)).tasks).toEqual({ inserted: 0, updated: 0, departed: 0 });
 
   await sync(snapshotOf({ areas: [area], tasks: [walk, errand] }));
   expect(await card(walkId)).toMatchObject({ status: { kind: "open" }, estimateMinutes: 30 });
@@ -193,10 +194,37 @@ test("a snapshot with an impossible date is refused", async () => {
 test("a snapshot needs a Worker token with the things capability", async () => {
   const t = await newBackend();
   const agent = await registerWorker(t, "home-server", ["agent"]);
-  await expect(t.mutation(api.planner.things.sync, { token: agent, snapshot: snapshotOf({}) })).rejects.toThrow(
+  await expect(t.mutation(api.planner.things.sync, { token: agent, raw: snapshotOf({}) })).rejects.toThrow(
     "This Worker cannot do things work.",
   );
-  await expect(t.mutation(api.planner.things.sync, { token: "guess", snapshot: snapshotOf({}) })).rejects.toThrow(
+  await expect(t.mutation(api.planner.things.sync, { token: "guess", raw: snapshotOf({}) })).rejects.toThrow(
     "This Worker token is not valid.",
   );
+});
+
+test("a Task canceled in Things is recorded as canceled, from the Logbook", async () => {
+  const { sync, taskByThingsId, card } = await setup();
+  await sync(snapshotOf({ tasks: [walk] }));
+  await sync(snapshotOf({ areas: [area], logbook: [{ thingsId: "T1", status: "canceled" }] }));
+  expect((await card((await taskByThingsId("T1"))!)).status).toMatchObject({ kind: "canceled" });
+});
+
+test("a Task gone from every list, the Logbook and the Trash was deleted in Things, so it moves to Trash", async () => {
+  const { sync, taskByThingsId, card } = await setup();
+  await sync(snapshotOf({ areas: [area], tasks: [walk] }));
+  await sync(snapshotOf({ areas: [area] }));
+  expect(await card((await taskByThingsId("T1"))!)).toMatchObject({ status: { kind: "open" }, trashedAt: expect.any(Number) });
+});
+
+test("a to-do inside a Someday Project stays open across syncs, though no Things list shows it", async () => {
+  const { sync, taskByThingsId, card } = await setup();
+  const project = { ...thingsTask("P1", "Learn Welsh"), list: undefined };
+  const { list: _list, ...projectRow } = project;
+  const grammar = { ...thingsTask("T9", "Buy a grammar", { when: { kind: "someday" } }), projectThingsId: "P1" };
+  const snapshot = snapshotOf({ areas: [area], projects: [projectRow], projectToDos: [[grammar]] });
+  await sync(snapshot);
+  await sync(snapshot);
+  const taskId = (await taskByThingsId("T9"))!;
+  expect(await card(taskId)).toMatchObject({ status: { kind: "open" }, when: { kind: "someday" }, parent: { kind: "project" } });
+  expect((await card(taskId)).trashedAt).toBeUndefined();
 });

@@ -44,7 +44,7 @@ export const vJob = v.union(
       op: v.union(v.literal("create"), v.literal("update"), v.literal("delete")),
       entity: vRecordRef,
       thingsId: v.optional(v.string()),
-      set: vStoredFields,
+      creatingSince: v.optional(v.number()),
     }),
   }),
   v.object({ kind: v.literal("agent"), payload: v.object({ request: v.string() }) }),
@@ -100,7 +100,8 @@ export const platformTables = {
   })
     .index("by_idempotency_key", ["idempotencyKey"])
     .index("by_kind_status_available", ["job.kind", "status.kind", "status.availableAt"])
-    .index("by_kind_status_lease", ["job.kind", "status.kind", "status.leaseUntil"]),
+    .index("by_kind_status_lease", ["job.kind", "status.kind", "status.leaseUntil"])
+    .index("by_entity_status", ["job.payload.entity.id", "status.kind"]),
   workers: defineTable({
     name: v.string(),
     capabilities: v.array(vJobKind),

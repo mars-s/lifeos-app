@@ -87,7 +87,7 @@ test("Workers keep their own token auth with no signed-in identity", async () =>
   const agentToken = await registerWorker(owner, "home-server", ["agent"]);
   const synced = await worker.mutation(api.planner.things.sync, {
     token: thingsToken,
-    snapshot: snapshotOf({ tasks: [thingsTask("T1", "Walk")] }),
+    raw: snapshotOf({ tasks: [thingsTask("T1", "Walk")] }),
   });
   expect(synced.tasks).toEqual({ inserted: 1, updated: 0, departed: 0 });
   await owner.mutation(internal.platform.jobs.enqueue, {
@@ -98,7 +98,7 @@ test("Workers keep their own token auth with no signed-in identity", async () =>
   const agentRun = { token: agentToken, jobId: claimed!.jobId };
   const { taskId } = unwrap(await worker.mutation(api.planner.tasks.create, { title: "Agent task", agentRun }));
   expect((await owner.query(api.planner.tasks.card, { taskId }))?.title).toBe("Agent task");
-  expect(await refusal(worker.mutation(api.planner.things.sync, { token: agentToken, snapshot: snapshotOf({}) }))).toBe(
+  expect(await refusal(worker.mutation(api.planner.things.sync, { token: agentToken, raw: snapshotOf({}) }))).toBe(
     "This Worker cannot do things work.",
   );
   expect(await refusal(worker.mutation(api.platform.jobs.claim, { token: "forged" }))).toBe(

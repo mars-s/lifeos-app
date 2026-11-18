@@ -147,11 +147,7 @@ describe("Task mutations", () => {
     const [created] = await drainJobs(t, things);
     expect(created?.job).toEqual({
       kind: "things",
-      payload: {
-        op: "create",
-        entity: { table: "tasks", id: taskId },
-        set: expect.objectContaining({ title: "Call Mum", when: { kind: "inbox" }, deadline: null }),
-      },
+      payload: { op: "create", entity: { table: "tasks", id: taskId } },
     });
     unwrap(await t.mutation(api.platform.undo.undo, { activityId: activityId! }));
     expect(await t.query(api.planner.tasks.card, { taskId })).toBeNull();
@@ -183,15 +179,11 @@ describe("Task mutations", () => {
     expect((await drainJobs(s.t, s.things)).length).toBe(edit.bridged ? 1 : 0);
   });
 
-  test("the Things Operation carries only the changed Things-owned fields", async () => {
+  test("the Things Operation names the Task and carries no values, so the Worker reads them when it applies", async () => {
     const s = await setup();
     unwrap(await s.t.mutation(api.planner.tasks.rename, { taskId: s.taskId, title: "Draft the intro" }));
     const [renamed] = await drainJobs(s.t, s.things);
-    expect(renamed?.job.payload).toEqual({
-      op: "update",
-      entity: { table: "tasks", id: s.taskId },
-      set: { title: "Draft the intro" },
-    });
+    expect(renamed?.job.payload).toEqual({ op: "update", entity: { table: "tasks", id: s.taskId } });
   });
 
   test("a change that changes nothing records no Activity and queues nothing", async () => {
