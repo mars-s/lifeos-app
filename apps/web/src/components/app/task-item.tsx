@@ -2,9 +2,10 @@
 
 import { Archive, ArrowSquareOut, CalendarDots, ListChecks, Moon, Note, Stack, Star, Tray, X, type Icon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { PlannerTask } from "@lifeos/backend/types";
 import { AreaDot } from "@/components/lifeos/area";
+import { ThingsStatus } from "@/components/lifeos/states";
 import { DeadlineMarker, EstimateChip } from "@/components/lifeos/task-row";
 import { toast } from "@/components/ui/toast-stack";
 import { haptic } from "@/lib/haptics";
@@ -12,6 +13,7 @@ import { instant, springLayout } from "@/lib/motion-tokens";
 import { cn } from "@/lib/utils";
 import { clockTime, deadlineMark, isToday, localDate, shortDay, whenLabel } from "./dates";
 import { useShell } from "./shell-context";
+import { useTaskChanges } from "./task-changes";
 
 const URL_PATTERN = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
@@ -56,13 +58,70 @@ const WhenGlyph = ({ task, today }: { task: PlannerTask; today: string }) => {
   );
 };
 
-const explainReadOnly = () => {
-  haptic("error");
-  toast("Tick it off in Things", {
-    id: "things-owned",
-    description: "Things owns completion for now. LifeOS follows within a minute.",
-  });
+type ThingsState = PlannerTask["thingsState"];
+type Refusal = Extract<ThingsState, { kind: "refused" }>;
+
+const FIELD_NAMES = {
+  title: "title",
+  notes: "notes",
+  when: "When",
+  deadline: "Deadline",
+  container: "Area or Project",
+  status: "status",
+  trashed: "Trash",
+} as const satisfies Record<Refusal["fields"][number], string>;
+
+const fieldList = (fields: Refusal["fields"]) => fields.map((field) => FIELD_NAMES[field]).join(" and ");
+
+const refusalText = (refusal: Refusal) => {
+  switch (refusal.reason) {
+    case "things_changed":
+      return { title: "Things kept its version", detail: `The ${fieldList(refusal.fields)} changed in Things first, so LifeOS now shows what Things has.` };
+    case "unsupported":
+      return { title: "Things cannot do that yet", detail: `LifeOS put the ${fieldList(refusal.fields)} back the way Things has it.` };
+    case "failed":
+      return { title: "Things did not take that change", detail: "LifeOS tried a few times, then put it back the way Things has it." };
+    case "missing":
+      return { title: "Things no longer has this to-do", detail: "It may have been deleted in Things." };
+    case "interrupted":
+      return { title: "Check Things for a copy", detail: "LifeOS stopped while creating this to-do and will not try again, so look in Things first." };
+  }
 };
+
+const CONFIRMED_MS = 2400;
+
+const useThingsNotice = (task: PlannerTask) => {
+  const { thingsState } = task;
+  const [previous, setPrevious] = useState(thingsState.kind);
+  const [confirmed, setConfirmed] = useState(false);
+  if (previous !== thingsState.kind) {
+    setPrevious(thingsState.kind);
+    setConfirmed(previous === "waiting" && thingsState.kind === "synced");
+  }
+  useEffect(() => {
+    if (!confirmed) return;
+    const timer = setTimeout(() => setConfirmed(false), CONFIRMED_MS);
+    return () => clearTimeout(timer);
+  }, [confirmed]);
+  const refusal = thingsState.kind === "refused" ? thingsState : null;
+  const announced = useRef(refusal?.at);
+  useEffect(() => {
+    if (!refusal || refusal.at === announced.current) return;
+    announced.current = refusal.at;
+    const { title, detail } = refusalText(refusal);
+    haptic("error");
+    toast.error(title, { id: `things-${task._id}`, description: detail });
+  }, [refusal, task._id]);
+  return confirmed;
+};
+
+const WaitingDots = () => (
+  <span role="img" aria-label="Waiting for Things" className="flex shrink-0 gap-[3px]">
+    {[0, 1, 2].map((index) => (
+      <span key={index} className="size-1 animate-pending rounded-full bg-brand" style={{ animationDelay: `${index * 160}ms` }} />
+    ))}
+  </span>
+);
 
 const STATUS_BOX = "relative mt-[3px] grid size-[18px] shrink-0 place-items-center rounded-[6px]";
 
@@ -86,12 +145,14 @@ const StatusMark = ({ task }: { task: PlannerTask }) => (
   </>
 );
 
-const StatusBox = ({ task }: { task: PlannerTask }) =>
-  task.status.kind === "open" ? (
+const StatusBox = ({ task }: { task: PlannerTask }) => {
+  const { complete, uncomplete } = useTaskChanges();
+  const open = task.status.kind === "open";
+  return (
     <button
       type="button"
-      aria-label={`Complete ${task.title} in Things`}
-      onClick={explainReadOnly}
+      aria-label={open ? `Complete ${task.title}` : `Reopen ${task.title}`}
+      onClick={() => (open ? complete(task._id) : uncomplete(task._id))}
       className={cn(
         STATUS_BOX,
         "group/status outline-offset-4 transition-transform duration-(--dur-press) ease-out before:absolute before:-inset-2.5 active:scale-[0.9]",
@@ -99,11 +160,8 @@ const StatusBox = ({ task }: { task: PlannerTask }) =>
     >
       <StatusMark task={task} />
     </button>
-  ) : (
-    <span role="img" aria-label={task.status.kind === "completed" ? "Completed" : "Canceled"} className={STATUS_BOX}>
-      <StatusMark task={task} />
-    </span>
   );
+};
 
 const ChecklistCount = ({ items }: { items: PlannerTask["checklist"] }) => (
   <span className="inline-flex shrink-0 items-center gap-1 font-mono text-micro text-faint-foreground">
@@ -113,7 +171,20 @@ const ChecklistCount = ({ items }: { items: PlannerTask["checklist"] }) => (
   </span>
 );
 
-const CardBody = ({ task, today }: { task: PlannerTask; today: string }) => (
+const ThingsNote = ({ task, confirmed }: { task: PlannerTask; confirmed: boolean }) => {
+  if (task.thingsState.kind === "waiting" || confirmed) return <ThingsStatus state={confirmed ? "confirmed" : "waiting"} />;
+  if (task.thingsState.kind === "refused") {
+    const { title, detail } = refusalText(task.thingsState);
+    return (
+      <span>
+        <span className="text-negative">{title}.</span> {detail}
+      </span>
+    );
+  }
+  return task.status.kind === "open" ? "Kept in step with Things. Changes go both ways within a minute." : null;
+};
+
+const CardBody = ({ task, today, confirmed }: { task: PlannerTask; today: string; confirmed: boolean }) => (
     <div className="space-y-3 pt-1 pr-3 pb-3 pl-[2.625rem]">
       {(task.title.match(URL_PATTERN) ?? []).map((url) => (
         <p key={url} className="text-small break-all">
@@ -173,16 +244,18 @@ const CardBody = ({ task, today }: { task: PlannerTask; today: string }) => (
           {task.estimateMinutes !== undefined && <EstimateChip minutes={task.estimateMinutes} />}
         </span>
       </div>
-      {task.things && task.status.kind === "open" && (
-        <p className="flex items-center justify-between gap-3 text-micro text-faint-foreground">
-          Things owns this Task. Edits made there show here within a minute.
-          <a
-            href={`things:///show?id=${task.things.id}`}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-small text-muted-foreground transition-[background-color,color,scale] duration-(--dur-press) ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.96]"
-          >
-            Open in Things
-            <ArrowSquareOut className="size-3.5" aria-hidden="true" />
-          </a>
+      {(task.things || task.thingsState.kind !== "synced") && (
+        <p className="flex min-h-6 items-center justify-between gap-3 text-micro text-faint-foreground">
+          <ThingsNote task={task} confirmed={confirmed} />
+          {task.things && (
+            <a
+              href={`things:///show?id=${task.things.id}`}
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-small text-muted-foreground transition-[background-color,color,scale] duration-(--dur-press) ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.96]"
+            >
+              Open in Things
+              <ArrowSquareOut className="size-3.5" aria-hidden="true" />
+            </a>
+          )}
         </p>
       )}
     </div>
@@ -197,6 +270,7 @@ export const TaskItem = ({ task, itemKey = task._id, show = {} }: { task: Planne
   const open = openCard?.key === itemKey;
   const transition = reduce || openCard?.instant ? instant : springLayout;
   const closed = task.status.kind !== "open";
+  const confirmed = useThingsNotice(task);
 
   useEffect(() => {
     if (!open) return;
@@ -281,6 +355,7 @@ export const TaskItem = ({ task, itemKey = task._id, show = {} }: { task: Planne
           </button>
           {!open && (
             <span className="flex shrink-0 items-center gap-3 pt-px">
+              {task.thingsState.kind === "waiting" && <span className="flex h-5 items-center"><WaitingDots /></span>}
               {show.when && task.when.kind === "scheduled" && !isToday(task.when, today) && (
                 <span className="hidden text-small text-muted-foreground @sm:inline">{whenLabel(task.when, today)}</span>
               )}
@@ -305,7 +380,7 @@ export const TaskItem = ({ task, itemKey = task._id, show = {} }: { task: Planne
               transition={transition}
               className="overflow-hidden"
             >
-              <CardBody task={task} today={today} />
+              <CardBody task={task} today={today} confirmed={confirmed} />
             </motion.div>
           )}
         </AnimatePresence>
