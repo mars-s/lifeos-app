@@ -89,6 +89,8 @@ It needs two things on the Mac:
 - `apps/things-sync/.env.local` with `CONVEX_URL` (see `.env.example`).
 - A sync token in your Keychain under `lifeos-app-things-sync`. Convex keeps only its SHA-256 in the `THINGS_SYNC_TOKEN_SHA256` environment variable. To rotate it, store a new token with `security add-generic-password -U -s lifeos-app-things-sync -a "$USER" -w <token>`, then set the new hash with `npx convex env set`.
 
+The Mac app is the Things Worker too. While it runs, a background loop in `apps/desktop/src-tauri/src/things_sync.rs` claims queued Things Operations every 10 seconds, runs each step with `apps/things-sync/jxa/apply-operation.js`, and reports the output to Convex. It reads Things and syncs a snapshot after any finished operation and every minute. The menu bar item shows when Things last synced, how many changes wait for Things, and Sync Now. The app reads the same Keychain token and carries both scripts inside the bundle. Its Convex URL is fixed at build time from `LIFEOS_CONVEX_URL`, or else `WAKU_PUBLIC_CONVEX_URL` in `apps/web/.env.local`. `LIFEOS_THINGS_SYNC_TOKEN` overrides the Keychain token for testing.
+
 The first run asks macOS for permission to control Things. Today shows Things' Today list, plus anything whose start date or deadline has arrived, so it stays right even when the last sync was yesterday.
 
 ## Commands
