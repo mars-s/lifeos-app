@@ -7,6 +7,7 @@ import { useMac } from "@/lib/mac";
 import { timeUpAlert, viewOf } from "@lifeos/backend/client/focus";
 import { useActiveFocus, useFocusNow, type ActiveFocus } from "./focus";
 import { tabTitle } from "./focus-alert";
+import { AnytypeBridge } from "./anytype-bridge";
 import { WidgetSync } from "./widget-sync";
 
 const FocusTitle = ({ active }: { active: ActiveFocus }) => {
@@ -43,6 +44,7 @@ export const FocusSignals = () => {
     <>
       {active ? <FocusTitle active={active} /> : null}
       <WidgetSync />
+      <AnytypeBridge />
     </>
   );
 };

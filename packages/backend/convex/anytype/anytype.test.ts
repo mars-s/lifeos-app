@@ -38,7 +38,7 @@ const refused = async (t: Backend, key: string, name: string, args: Record<strin
 };
 
 const publish = async (t: Backend) => {
-  const catalogue = compactSpec(spec);
+  const catalogue = compactSpec(JSON.stringify(spec));
   if (Result.isFailure(catalogue)) throw new Error("the fixture did not compact");
   return t.mutation(api.anytype.bridge.publishCatalogue, catalogue.success);
 };

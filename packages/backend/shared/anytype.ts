@@ -145,9 +145,11 @@ const operationOf = (
   return compact;
 };
 
-export const compactSpec = (input: unknown) =>
+const decodeSpec = Schema.decodeUnknownResult(Schema.fromJsonString(Spec));
+
+export const compactSpec = (text: string) =>
   Result.gen(function* () {
-    const spec = yield* Result.mapError(Schema.decodeUnknownResult(Spec)(input), () => new AnytypeSpecUnreadable({ at: "spec" }));
+    const spec = yield* Result.mapError(decodeSpec(text), () => new AnytypeSpecUnreadable({ at: "spec" }));
     const components = spec.components?.schemas ?? {};
     const operations: AnytypeOperation[] = [];
     for (const [path, item] of Object.entries(spec.paths)) {

@@ -4,7 +4,7 @@ import spec from "../convex/anytype/openapi.fixture.json";
 import { ANYTYPE_BODY_LIMIT, compactSpec, truncateBody } from "./anytype";
 
 const compacted = () => {
-  const result = compactSpec(spec);
+  const result = compactSpec(JSON.stringify(spec));
   if (Result.isFailure(result)) throw new Error(`the fixture did not compact: ${result.failure.at}`);
   return result.success;
 };
@@ -51,9 +51,10 @@ test("a body schema is self-contained: a root reference is inlined and shared de
 });
 
 test("a spec that is not an OpenAPI document is refused and says where", () => {
-  const refused = compactSpec({ paths: {} });
+  const refused = compactSpec(JSON.stringify({ paths: {} }));
   expect(Result.isFailure(refused) && refused.failure.at).toBe("spec");
-  const broken = compactSpec({ info: { version: "1" }, paths: { "/v2/spaces": { get: { summary: "no id" } } } });
+  expect(Result.isFailure(compactSpec("<html>"))).toBe(true);
+  const broken = compactSpec(JSON.stringify({ info: { version: "1" }, paths: { "/v2/spaces": { get: { summary: "no id" } } } }));
   expect(Result.isFailure(broken) && broken.failure.at).toBe("GET /v2/spaces");
 });
 
