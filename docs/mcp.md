@@ -25,6 +25,8 @@ Ids come from the read tools. Dates are `YYYY-MM-DD`. Times are in Avi's time zo
 | `list_smart_blocks` | Smart Blocks on a date and the `days` after it (max 14): window, repeat, filters, and how many Work Blocks fill each |
 | `preview_smart_block_fill` | Which Tasks would fill one Smart Block occurrence, with times, size source and a reason each, what stays, what is freed and what was skipped. Writes nothing. `exclude` and `prefer` take Task ids |
 | `recent_activity` | Recent changes, newest first, with the actor, the Agent Run, what they touched and whether they were undone. Filter by `runId`, page with `cursor` |
+| `anytype_operations` | The Anytype API operations LifeOS forwards: name, method, path, summary and params. With `operation`, that one in full, with param descriptions and its JSON body schema. See Anytype below |
+| `anytype_read` | Runs one Anytype `GET` operation with `{ operation, params }` and returns Anytype's status and JSON body |
 
 ### Write (`lifeos:write`)
 
@@ -47,6 +49,7 @@ Ids come from the read tools. Dates are `YYYY-MM-DD`. Times are in Avi's time zo
 | `create_smart_block` | A Smart Block on a date, `start` and `end` as HH:mm, optional Area, Project and Label filters and a repeat. It starts empty | `smartBlocks.create` |
 | `accept_smart_block_fill` | Works out the same fill as the preview and places its Work Blocks inside the block in one change | `smartBlocks.fill` |
 | `undo` | Undo one of this connection's changes, one of its runs, or its current run | `platform/undo` |
+| `anytype_write` | Runs one Anytype `POST`, `PATCH` or `DELETE` operation with `{ operation, params, body }`. Not undoable from LifeOS | None: Anytype makes the change |
 
 `When` is written the way the tools read it back: `inbox`, `anytime`, `someday`, `today`, `tomorrow` or a date, with ` evening` for This Evening.
 
@@ -64,10 +67,52 @@ A bad id, date, When or Label name comes back as a tool error that says what to 
 | `convex/platform/agentTools.ts` | `recent_activity` and `undo` |
 | `convex/platform/agentRuns.ts` | One Agent Run per connection, and the in-app runs of `ai/runs.ts` (connection `run:<jobId>`) |
 | `convex/tools.ts` | The one tool registry, shared with the in-app agent through `ai/adapter.ts` |
+| `convex/anytype/agentTools.ts` | The Anytype tools, and the internal functions that queue a call, wait for it and expire it |
+| `convex/anytype/bridge.ts` | The owner functions the Mac app calls: `pending`, `claim`, `finish` and `publishCatalogue` |
+| `convex/anytype/model.ts` | Which operations are never forwarded, and how a call becomes a request |
 | `convex/platform/access.ts` | `agentQuery` and `agentMutation`, the guard every tool goes through |
 | `convex/mcp.test.ts` | Every tool through real MCP HTTP calls |
 
 A new Module adds its tools in its own `agentReads.ts` or `agentWrites.ts` and spreads them into `tools` in `convex/mcp.ts`.
+
+## Anytype
+
+Anytype's local API runs only on Avi's Mac, at `http://127.0.0.1:31009`. The MCP server runs on hosted Convex and cannot reach it, so the LifeOS Mac app relays each call:
+
+1. `anytype_read` or `anytype_write` looks the operation up in the catalogue, checks its params, builds the request in Core (the path comes from the catalogue, never from the caller) and queues an `anytypeCalls` row with a 25 second deadline.
+2. The Mac app's webview (`AnytypeBridge` in `apps/web/src/components/app/anytype-bridge.tsx`, mounted only inside the Tauri shell) is subscribed to queued calls. It claims the call, runs it through the `anytype_request` Tauri command (`apps/desktop/src-tauri/src/anytype.rs`) and finishes it with Anytype's status and body.
+3. The tool waits for the answer. Anytype's JSON comes back as `body`; a body over 60,000 characters is cut short with `truncated: true`. A 4xx or 5xx comes back as a tool error with Anytype's own error.
+
+**The Mac must be awake, with LifeOS open (its window may be closed, since closing only hides it) and Anytype running.** A call nobody claims within 25 seconds expires and can never run later, and the tool says so. A call the Mac claimed but did not finish in time also expires, and the tool warns that it may still have reached Anytype.
+
+The Mac app also publishes the catalogue: on launch, hourly and on window focus, it reads `GET /docs/openapi.json`, compacts it and publishes it when it changed. Until it has run once, `anytype_operations` says that no catalogue has been published.
+
+The Tauri command talks only to `127.0.0.1:31009`. It allows `GET /docs/openapi.json` (sent without a key) and paths under `/v2/` made of plain segments, with `GET`, `POST`, `PATCH` or `DELETE`. It reads the API key from the Keychain and passes it to curl on stdin, so it never appears in a process list, an error or a log.
+
+### Setup
+
+Make an API key in Anytype, then store it on the Mac. This prompts for the key:
+
+```sh
+security add-generic-password -s lifeos-app-anytype -a "$USER" -w
+```
+
+Without it, every call fails with a message that names this command. The spec fetch needs no key, so `anytype_operations` works before the key is stored.
+
+### What is never forwarded
+
+Core refuses these whatever the connection's scope, and leaves them out of `anytype_operations`:
+
+- `create_auth_challenge` and `create_api_key`: they pair a new API key.
+- Every `stream_*` operation: Server-Sent Events, which a tool call cannot carry.
+- `upload_file` and `download_file`: binary, and tool calls carry JSON only.
+- `delete_object` with `permanent=true`. Deletes only archive, so Avi can restore an object from Anytype's Bin.
+
+### Scopes and undo
+
+`anytype_read` runs only `GET` operations and needs `lifeos:read`. `anytype_write` runs every other method and needs `lifeos:write`, so a read-only connection cannot change Anytype. Search operations are `POST`s, so they need `anytype_write` and a `lifeos:write` connection.
+
+Anytype changes are not Activity, so LifeOS undo does not cover them. The tool descriptions tell the agent this, and to use Anytype's `dry_run=true` param to check a change first.
 
 ## Who may call
 

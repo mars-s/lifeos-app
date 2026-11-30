@@ -641,6 +641,44 @@ Index: `by_task`.
 - `ai/steps:forTask` returns `off`, `idle`, `thinking`, `steps { steps, project, answeredBy }` or `failed { error }`.
 - `ai/steps:accept` is a `changeMutation`: it inserts the titles Avi kept, in his order, after the last Checklist Item, then deletes the row. One undo removes every inserted item. `dismiss` deletes the row. Neither the row nor the model's text is in Activity.
 
+## Anytype module (`convex/anytype`)
+
+Anytype owns its own data. LifeOS keeps no copy of it, only what it needs to relay one MCP call to the Anytype app on Avi's Mac (`docs/mcp.md`, Anytype). Nothing here records Activity, and LifeOS undo does not reach Anytype.
+
+### `anytypeCatalogue`
+
+One row: the operations Anytype's local API offers, compacted from its OpenAPI spec by the Mac app (`compactSpec` in `shared/anytype.ts`).
+
+| Field | Type |
+| --- | --- |
+| `specVersion` | The spec's `info.version`, such as `2025-11-08` |
+| `hash` | SHA-256 of `specVersion` and `operations`. `anytype/bridge:publishCatalogue` replaces the row only when it changes |
+| `publishedAt` | When the Mac app last replaced it |
+| `operations` | Each `{ operationId, method, path, summary, pathParams, queryParams, body? }`. `method` is `GET`, `POST`, `PATCH` or `DELETE`, and `path` keeps its `{param}` templates. A param is `{ name, type, required, description? }`; header params are dropped. `body` is `{ required, schema }`, where `schema` is the JSON Schema as text, with shared definitions under `$defs`, because Convex refuses keys that start with `$` |
+
+No index: the table holds one row.
+
+### `anytypeCalls`
+
+One MCP call waiting for, or answered by, the Mac app.
+
+| Field | Type |
+| --- | --- |
+| `operation` | The `operationId` |
+| `request` | `{ method, path, query, body? }`, built in Core from the catalogue: `path` has its params filled in, `query` maps names to strings, and `body` is JSON text |
+| `status` | `queued`; `running` (`claimedAt`, `until`); `done` (`at`, `result: { status, body, truncated }`); `failed` (`at`, `reason`); `expired` (`at`, `stage`: `queued` or `running`) |
+| `deadline` | 25 seconds after the call was made. The Mac app may not claim it after this |
+| `connectionId` | The MCP connection that made it |
+
+| Index | Serves |
+| --- | --- |
+| `by_status_deadline` | `anytype/bridge:pending`, the queued calls the Mac app subscribes to |
+| `by_deadline` | The hourly `anytype/agentTools:purge`, which deletes calls whose deadline passed an hour ago |
+
+`result.body` is Anytype's reply as text, cut to 60,000 characters with `truncated: true`. It is text, not JSON, for the same reason as `schema`.
+
+The Mac app calls three owner functions: `anytype/bridge:pending` (query), `claim` and `finish` (owner mutations that record no Activity, like `ai/runs:start`), plus `publishCatalogue`. They are owner functions, not a Job kind, because the webview is signed in as Avi and holds no Worker token, and Jobs are claimed with one.
+
 ## Tables later slices add
 
 Each slice adds these as new tables, or as variants of `vEntityRef` and `vJob`. None reshapes a table above.
