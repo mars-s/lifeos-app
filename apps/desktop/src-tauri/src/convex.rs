@@ -15,7 +15,7 @@ const KEYCHAIN_SERVICE: &str = "lifeos-app-things-sync";
 const TOKEN_VAR: &str = "LIFEOS_THINGS_SYNC_TOKEN";
 const MESSAGE_CHARS: usize = 300;
 
-/// The Mac Worker token, kept out of every log line.
+/// A Keychain secret, such as the Mac Worker token, kept out of every log line.
 pub(crate) struct Token(String);
 
 impl Token {
@@ -65,32 +65,33 @@ pub(crate) fn read_token() -> Result<Token, String> {
     if let Some(token) = token_from_env() {
         return Ok(Token::new(token));
     }
-    let output = find_token(&["-w"])?;
-    let token = String::from_utf8(output.stdout)
+    keychain_secret(KEYCHAIN_SERVICE)?
+        .ok_or_else(|| format!("no Worker token in the Keychain under {KEYCHAIN_SERVICE}"))
+}
+
+/// Reads this user's generic password for `service`, or `None` when the Keychain holds none.
+pub(crate) fn keychain_secret(service: &str) -> Result<Option<Token>, String> {
+    let output = find_generic_password(service, &["-w"])?;
+    let secret = String::from_utf8(output.stdout)
         .map(|text| text.trim().to_owned())
         .unwrap_or_default();
-    if output.status.success() && !token.is_empty() {
-        Ok(Token::new(token))
-    } else {
-        Err(format!(
-            "no Worker token in the Keychain under {KEYCHAIN_SERVICE}"
-        ))
-    }
+    Ok((output.status.success() && !secret.is_empty()).then(|| Token::new(secret)))
 }
 
 /// Whether this Mac holds a Worker token at all. It reads no secret, so macOS never prompts.
 pub(crate) fn token_stored() -> bool {
-    token_from_env().is_some() || find_token(&[]).is_ok_and(|output| output.status.success())
+    token_from_env().is_some()
+        || find_generic_password(KEYCHAIN_SERVICE, &[]).is_ok_and(|output| output.status.success())
 }
 
 fn token_from_env() -> Option<String> {
     env::var(TOKEN_VAR).ok().filter(|token| !token.is_empty())
 }
 
-fn find_token(extra: &[&str]) -> Result<Output, String> {
+fn find_generic_password(service: &str, extra: &[&str]) -> Result<Output, String> {
     let account = env::var("USER").map_err(|_| "USER is not set".to_owned())?;
     Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a"])
+        .args(["find-generic-password", "-s", service, "-a"])
         .arg(&account)
         .args(extra)
         .stdout(Stdio::piped())
@@ -180,12 +181,12 @@ fn first_line(message: &str) -> &str {
         .unwrap_or("Convex did not say why")
 }
 
-fn redact(message: &str, token: &Token) -> String {
-    message
-        .replace(&token.0, "[token]")
-        .chars()
-        .take(MESSAGE_CHARS)
-        .collect()
+pub(crate) fn redact(message: &str, token: &Token) -> String {
+    cap(&message.replace(&token.0, "[token]"))
+}
+
+pub(crate) fn cap(message: &str) -> String {
+    message.chars().take(MESSAGE_CHARS).collect()
 }
 
 #[cfg(test)]
@@ -200,10 +201,30 @@ pub(crate) mod tests {
 
     use super::{Function, Token, call, reply};
 
+    /// One request as the local server read it: the request line first, then each header line.
+    #[derive(Debug)]
+    pub(crate) struct Received {
+        pub(crate) head: Vec<String>,
+        pub(crate) body: Vec<u8>,
+    }
+
     /// Serves one request on a local port with `reply`, and hands back its request line and body.
     pub(crate) fn one_request_server(
         reply: &'static str,
     ) -> (String, JoinHandle<(String, Vec<u8>)>) {
+        let (url, server) = one_request_server_with("200 OK", reply);
+        let server = thread::spawn(move || {
+            let Received { head, body } = server.join().expect("the server thread");
+            (head[0].clone(), body)
+        });
+        (url, server)
+    }
+
+    /// Serves one request with `status` (such as `404 Not Found`) and `reply`, and hands it back.
+    pub(crate) fn one_request_server_with(
+        status: &'static str,
+        reply: &'static str,
+    ) -> (String, JoinHandle<Received>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
         let url = format!("http://{}", listener.local_addr().expect("an address"));
         let server = thread::spawn(move || {
@@ -223,20 +244,18 @@ pub(crate) mod tests {
                 .find_map(|line| {
                     line.to_lowercase()
                         .strip_prefix("content-length:")
-                        .map(|n| n.trim().to_owned())
+                        .map(|n| n.trim().parse().expect("a number"))
                 })
-                .expect("a content length")
-                .parse()
-                .expect("a number");
+                .unwrap_or(0);
             let mut body = vec![0; length];
             reader.read_exact(&mut body).expect("the body");
             write!(
                 reader.get_mut(),
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                 reply.len()
             )
             .expect("the reply");
-            (head[0].clone(), body)
+            Received { head, body }
         });
         (url, server)
     }

@@ -1,3 +1,4 @@
+mod anytype;
 #[cfg(target_os = "macos")]
 mod calendar;
 mod capture;
@@ -29,6 +30,7 @@ pub fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            anytype::anytype_request,
             haptics::haptic,
             notifications::schedule_alert,
             notifications::cancel_alert,
