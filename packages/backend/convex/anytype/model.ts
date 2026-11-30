@@ -15,7 +15,7 @@ import {
 } from "./errors";
 import type { AnytypeCallStatus, AnytypeResult } from "./tables";
 
-export const CALL_DEADLINE_MS = 25_000;
+export const CALL_DEADLINE_MS = 10_000;
 export const RUN_ALLOWANCE_MS = 22_000;
 export const KEEP_CALLS_MS = 60 * 60_000;
 
@@ -50,7 +50,12 @@ const TRUE_WORDS = new Set(["1", "t", "true"]);
 
 const isTrue = (value: ParamValue | undefined) => value !== undefined && TRUE_WORDS.has(String(value).toLowerCase());
 
-const fitsTool = (operation: AnytypeOperation, tool: CallTool) => (operation.method === "GET") === (tool === "read");
+const READ_ONLY_POSTS: ReadonlySet<string> = new Set(["search_global", "search_space", "validate"]);
+
+export const readsOnly = (operation: Pick<AnytypeOperation, "method" | "operationId">) =>
+  operation.method === "GET" || READ_ONLY_POSTS.has(operation.operationId);
+
+const fitsTool = (operation: AnytypeOperation, tool: CallTool) => readsOnly(operation) === (tool === "read");
 
 const firstMissing = (params: readonly AnytypeParam[], given: CallInput["params"]) =>
   params.find((param) => param.required && given[param.name] === undefined);
@@ -63,7 +68,7 @@ export const planCall = (operations: readonly AnytypeOperation[] | null, input: 
     const operation = operations.find((each) => each.operationId === input.operation);
     if (!operation) return yield* Result.fail<CallRefusal>(new UnknownOperation({ operation: input.operation }));
     if (!fitsTool(operation, tool)) {
-      return yield* Result.fail<CallRefusal>(new WrongTool({ operation: operation.operationId, method: operation.method }));
+      return yield* Result.fail<CallRefusal>(new WrongTool({ operation: operation.operationId, method: operation.method, reads: readsOnly(operation) }));
     }
     if (tool === "write" && !canWrite) return yield* Result.fail<CallRefusal>(new ReadOnlyConnection());
     const accepted = [...operation.pathParams, ...operation.queryParams].map((param) => param.name);
@@ -113,8 +118,8 @@ export const refusalMessage = (refusal: CallRefusal) => {
         file: `${refusal.operation} sends or receives a file, and tool calls carry JSON only.`,
       }[refusal.reason];
     case "wrong_tool":
-      return refusal.method === "GET"
-        ? `${refusal.operation} is a GET, so run it with anytype_read.`
+      return refusal.reads
+        ? `${refusal.operation} only reads, so run it with anytype_read.`
         : `${refusal.operation} is a ${refusal.method} that changes Anytype, so run it with anytype_write.`;
     case "read_only":
       return "This connection can only read. Reconnect LifeOS with the lifeos:write scope to change Anytype.";

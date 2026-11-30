@@ -228,7 +228,7 @@ const runCall = async (ctx: ToolCtx, which: "read" | "write", args: RunArgs, cal
   return answerOf(args.operation, await ctx.runAction(internal.anytype.agentTools.wait, { callId }));
 };
 
-const relayNote = `Calls run on Avi's Mac through the LifeOS Mac app, which must be open and awake with Anytype running; a call waits up to about 25 seconds for it.`;
+const relayNote = `Calls run on Avi's Mac through the LifeOS Mac app, which must be open and awake with Anytype running; a call waits up to about 10 seconds for the Mac to pick it up.`;
 
 export const anytypeTools: Record<string, ToolDefinition> = {
   anytype_operations: tool({
@@ -242,7 +242,7 @@ export const anytypeTools: Record<string, ToolDefinition> = {
   }),
   anytype_read: tool({
     title: "Anytype read",
-    description: `Run one GET operation from anytype_operations against Avi's Anytype, for example list_spaces, get_object or get_op_schema. params holds its path and query params by name, such as { "space_id": "...", "object_id": "..." }. Returns Anytype's HTTP status and its JSON body, cut short with truncated: true when it is very large (use limit, fields or outline=true to read less). Search operations are POSTs, so they run with anytype_write. ${relayNote}`,
+    description: `Run one reading operation from anytype_operations against Avi's Anytype: any GET, such as list_spaces, get_object or get_op_schema, plus search_space, search_global and validate. params holds its path and query params by name, such as { "space_id": "...", "object_id": "..." }. Returns Anytype's HTTP status and its JSON body, cut short with truncated: true when it is very large (use limit, fields or outline=true to read less).${relayNote}`,
     args: { operation: v.string(), params: vParams },
     returns: vAnswer,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -251,7 +251,7 @@ export const anytypeTools: Record<string, ToolDefinition> = {
   }),
   anytype_write: tool({
     title: "Anytype write",
-    description: `Run one POST, PATCH or DELETE operation from anytype_operations against Avi's Anytype, for example search_space, create_object or patch_object. params holds its path and query params by name; body is its JSON body (anytype_operations with operation shows the schema). LifeOS undo does not cover Anytype: changes are made in Anytype directly, and delete_object only moves an object to Anytype's Bin, where Avi can restore it (permanent=true is refused). Add dry_run: true to params to check a change first where the operation offers it. ${relayNote}`,
+    description: `Run one operation that changes Avi's Anytype (POST, PATCH or DELETE), for example create_object or patch_object. Searches and validate run with anytype_read. params holds its path and query params by name; body is its JSON body (anytype_operations with operation shows the schema). LifeOS undo does not cover Anytype: changes are made in Anytype directly, and delete_object only moves an object to Anytype's Bin, where Avi can restore it (permanent=true is refused). Add dry_run: true to params to check a change first where the operation offers it. ${relayNote}`,
     args: { operation: v.string(), params: vParams, body: v.optional(v.any()) },
     returns: vAnswer,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

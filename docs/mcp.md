@@ -83,7 +83,7 @@ Anytype's local API runs only on Avi's Mac, at `http://127.0.0.1:31009`. The MCP
 2. The Mac app's webview (`AnytypeBridge` in `apps/web/src/components/app/anytype-bridge.tsx`, mounted only inside the Tauri shell) is subscribed to queued calls. It claims the call, runs it through the `anytype_request` Tauri command (`apps/desktop/src-tauri/src/anytype.rs`) and finishes it with Anytype's status and body.
 3. The tool waits for the answer. Anytype's JSON comes back as `body`; a body over 60,000 characters is cut short with `truncated: true`. A 4xx or 5xx comes back as a tool error with Anytype's own error.
 
-**The Mac must be awake, with LifeOS open (its window may be closed, since closing only hides it) and Anytype running.** A call nobody claims within 25 seconds expires and can never run later, and the tool says so. A call the Mac claimed but did not finish in time also expires, and the tool warns that it may still have reached Anytype.
+**The Mac must be awake, with LifeOS open (its window may be closed, since closing only hides it) and Anytype running.** A call nobody claims within 10 seconds expires and can never run later, and the tool says so. A call the Mac claimed but did not finish in time also expires, and the tool warns that it may still have reached Anytype.
 
 The Mac app also publishes the catalogue: on launch, hourly and on window focus, it reads `GET /docs/openapi.json`, compacts it and publishes it when it changed. Until it has run once, `anytype_operations` says that no catalogue has been published.
 
@@ -110,7 +110,7 @@ Core refuses these whatever the connection's scope, and leaves them out of `anyt
 
 ### Scopes and undo
 
-`anytype_read` runs only `GET` operations and needs `lifeos:read`. `anytype_write` runs every other method and needs `lifeos:write`, so a read-only connection cannot change Anytype. Search operations are `POST`s, so they need `anytype_write` and a `lifeos:write` connection.
+`anytype_read` runs `GET` operations plus the read-only `POST`s `search_space`, `search_global` and `validate`, and needs `lifeos:read`. `anytype_write` runs everything else and needs `lifeos:write`, so a read-only connection can search Anytype but never change it.
 
 Anytype changes are not Activity, so LifeOS undo does not cover them. The tool descriptions tell the agent this, and to use Anytype's `dry_run=true` param to check a change first.
 

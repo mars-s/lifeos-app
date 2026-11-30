@@ -140,10 +140,13 @@ describe("refusals, before anything reaches the Mac", () => {
 
   test("anytype_read runs only GETs and anytype_write runs only the rest", async () => {
     const { t, key } = await setup();
-    expect(await refused(t, key, "anytype_read", { operation: "search_space", params: { space_id: "abc" } })).toBe(
-      "search_space is a POST that changes Anytype, so run it with anytype_write.",
+    expect(await refused(t, key, "anytype_read", { operation: "restore_object", params: { space_id: "abc", object_id: "def" } })).toBe(
+      "restore_object is a POST that changes Anytype, so run it with anytype_write.",
     );
-    expect(await refused(t, key, "anytype_write", { operation: "list_spaces" })).toBe("list_spaces is a GET, so run it with anytype_read.");
+    expect(await refused(t, key, "anytype_write", { operation: "search_space", params: { space_id: "abc" } })).toBe(
+      "search_space only reads, so run it with anytype_read.",
+    );
+    expect(await refused(t, key, "anytype_write", { operation: "list_spaces" })).toBe("list_spaces only reads, so run it with anytype_read.");
   });
 
   test("a read-only connection cannot see or reach anytype_write", async () => {
@@ -165,6 +168,16 @@ describe("refusals, before anything reaches the Mac", () => {
       }),
     ).rejects.toThrow(/can only read/);
     expect(await t.query(api.anytype.bridge.pending, {})).toEqual([]);
+    await t.mutation(internal.anytype.agentTools.request, {
+      caller,
+      via: "read",
+      operation: "search_space",
+      params: JSON.stringify({ space_id: "abc" }),
+      body: JSON.stringify({ query: "meeting notes" }),
+    });
+    expect((await t.query(api.anytype.bridge.pending, {})).map((call) => call.request)).toEqual([
+      { method: "POST", path: "/v2/spaces/abc/search", query: {}, body: JSON.stringify({ query: "meeting notes" }) },
+    ]);
   });
 
   test("a missing required path param, an unknown param or an unsafe id is refused", async () => {

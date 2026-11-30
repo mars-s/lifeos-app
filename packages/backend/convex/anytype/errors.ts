@@ -19,6 +19,7 @@ export class WrongTool extends Schema.TaggedError<WrongTool>()("WrongTool", {
   kind: Schema.tag("wrong_tool"),
   operation: Schema.String,
   method: Schema.String,
+  reads: Schema.Boolean,
 }) {}
 
 export class ReadOnlyConnection extends Schema.TaggedError<ReadOnlyConnection>()("ReadOnlyConnection", {
