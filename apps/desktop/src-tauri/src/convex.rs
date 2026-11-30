@@ -70,7 +70,7 @@ pub(crate) fn read_token() -> Result<Token, String> {
 }
 
 /// Reads this user's generic password for `service`, or `None` when the Keychain holds none.
-pub(crate) fn keychain_secret(service: &str) -> Result<Option<Token>, String> {
+fn keychain_secret(service: &str) -> Result<Option<Token>, String> {
     let output = find_generic_password(service, &["-w"])?;
     let secret = String::from_utf8(output.stdout)
         .map(|text| text.trim().to_owned())

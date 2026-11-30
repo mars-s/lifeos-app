@@ -87,17 +87,19 @@ Anytype's local API runs only on Avi's Mac, at `http://127.0.0.1:31009`. The MCP
 
 The Mac app also publishes the catalogue: on launch, hourly and on window focus, it reads `GET /docs/openapi.json`, compacts it and publishes it when it changed. Until it has run once, `anytype_operations` says that no catalogue has been published.
 
-The Tauri command talks only to `127.0.0.1:31009`. It allows `GET /docs/openapi.json` (sent without a key) and paths under `/v2/` made of plain segments, with `GET`, `POST`, `PATCH` or `DELETE`. It reads the API key from the Keychain and passes it to curl on stdin, so it never appears in a process list, an error or a log.
+The Tauri command talks only to `127.0.0.1:31009`. It allows `GET /docs/openapi.json` (sent without a key) and paths under `/v2/` made of plain segments, with `GET`, `POST`, `PATCH` or `DELETE`. It reads the API key from 1Password with `op read` once, keeps it in memory until the app quits or Anytype answers `401`, and passes it to curl on stdin, so it never appears in a process list, an error or a log.
 
 ### Setup
 
-Make an API key in Anytype, then store it on the Mac. This prompts for the key:
+The key lives in Avi's personal 1Password account (`my.1password.eu`), in the Personal vault, as the item "LifeOS Anytype API key" (field `password`). The Mac app reads it by its item id, so renaming the item is safe. It needs the 1Password app unlocked with Settings, Developer, "Integrate with 1Password CLI" on, and `op` installed (nix-darwin puts it in `/run/current-system/sw/bin`). The first call after launch may ask for Touch ID.
+
+To check the key:
 
 ```sh
-security add-generic-password -s lifeos-app-anytype -a "$USER" -w
+op read --account my.1password.eu "op://Personal/LifeOS Anytype API key/password" >/dev/null && echo ok
 ```
 
-Without it, every call fails with a message that names this command. The spec fetch needs no key, so `anytype_operations` works before the key is stored.
+Without it, every call fails with a message that names the item. The spec fetch needs no key, so `anytype_operations` works before the key is readable.
 
 ### What is never forwarded
 

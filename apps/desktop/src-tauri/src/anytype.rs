@@ -1,17 +1,26 @@
-//! Forwards one request from the webview to Anytype's local API, with its key from the Keychain.
+//! Forwards one request from the webview to Anytype's local API, with its key from 1Password.
 
-use std::{collections::BTreeMap, process::Command};
+use std::{collections::BTreeMap, path::Path, process::Command, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::convex::{self, Token};
 
 const ANYTYPE_URL: &str = "http://127.0.0.1:31009";
-const KEYCHAIN_SERVICE: &str = "lifeos-app-anytype";
+const OP_ACCOUNT: &str = "my.1password.eu";
+const KEY_REFERENCE: &str = "op://Personal/mtz3ryfiahcjmzekp7icxrqazi/password";
+const OP_PATHS: [&str; 3] = [
+    "/run/current-system/sw/bin/op",
+    "/opt/homebrew/bin/op",
+    "/usr/local/bin/op",
+];
+const UNAUTHORISED: u16 = 401;
 const SPEC_PATH: &str = "/docs/openapi.json";
 const API_PREFIX: &str = "/v2";
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
-const NO_KEY: &str = "No Anytype API key on this Mac. Add it with: security add-generic-password -s lifeos-app-anytype -a \"$USER\" -w";
+const NO_KEY: &str = "Could not read the Anytype API key from 1Password: the item \"LifeOS Anytype API key\" in the Personal vault of my.1password.eu. Unlock 1Password and check Settings, Developer, Integrate with 1Password CLI";
+
+static KEY: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
@@ -81,14 +90,58 @@ pub(crate) async fn anytype_request(request: Request) -> Result<Response, String
                 key: read_key()?,
             },
         };
-        send(ANYTYPE_URL, &outgoing)
+        let response = send(ANYTYPE_URL, &outgoing)?;
+        if response.status == UNAUTHORISED {
+            forget_key();
+        }
+        Ok(response)
     })
     .await
     .map_err(|error| format!("the Anytype request stopped early: {error}"))?
 }
 
 fn read_key() -> Result<Token, String> {
-    convex::keychain_secret(KEYCHAIN_SERVICE)?.ok_or_else(|| NO_KEY.to_owned())
+    let mut cached = KEY
+        .lock()
+        .map_err(|_| "the Anytype key cache broke".to_owned())?;
+    if let Some(key) = cached.as_ref() {
+        return Ok(Token::new(key.clone()));
+    }
+    let key = key_from_1password()?;
+    *cached = Some(key.clone());
+    Ok(Token::new(key))
+}
+
+fn forget_key() {
+    if let Ok(mut cached) = KEY.lock() {
+        *cached = None;
+    }
+}
+
+fn key_from_1password() -> Result<String, String> {
+    let op = OP_PATHS
+        .into_iter()
+        .find(|path| Path::new(path).exists())
+        .ok_or_else(|| format!("{NO_KEY}. The 1Password CLI (op) is not installed"))?;
+    let output = Command::new(op)
+        .args([
+            "read",
+            "--no-newline",
+            "--account",
+            OP_ACCOUNT,
+            KEY_REFERENCE,
+        ])
+        .output()
+        .map_err(|error| format!("{NO_KEY}. Could not run op: {error}"))?;
+    let key = String::from_utf8(output.stdout).unwrap_or_default();
+    if output.status.success() && !key.trim().is_empty() {
+        return Ok(key.trim().to_owned());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    Err(convex::cap(&format!(
+        "{NO_KEY}. op said: {}",
+        reason.trim()
+    )))
 }
 
 fn route(
