@@ -22,11 +22,12 @@ export const mcp: McpServer = new McpServer(components.mcp, {
     "Every write is recorded as one Agent Run per connection (it ends after 10 idle minutes) and returns its runId and activityIds, so Avi can undo one change or the whole run. The undo tool does the same.",
     "Notes are read only here: list_notes, search_notes and get_note read their searchable copy (title, excerpt, folder, Labels and links). The full text stays on Avi's devices.",
     "Apple Calendar owns External Commitments and Oura owns sleep: read them, never plan over them without asking.",
+    "Anytype, Avi's notes app, is reached through the LifeOS Mac app: call anytype_operations first, then anytype_read for GET operations and anytype_write for the rest, and know that LifeOS undo does not cover Anytype changes.",
   ].join(" "),
   consentUrl: process.env.MCP_CONSENT_URL ?? `${siteUrl}/connect`,
   scopes: {
-    [MCP_SCOPES.read]: "See your Tasks, Projects, Areas, notes, plans, calendar and sleep",
-    [MCP_SCOPES.write]: "Create and change Tasks and plans, and undo those changes",
+    [MCP_SCOPES.read]: "See your Tasks, Projects, Areas, notes, plans, calendar and sleep, and read Anytype",
+    [MCP_SCOPES.write]: "Create and change Tasks and plans, undo those changes, and change Anytype",
   },
   tools: LIFEOS_TOOLS,
 });

@@ -1,0 +1,1132 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Anytype API v2",
+    "version": "2025-11-08"
+  },
+  "paths": {
+    "/v2/auth/whoami": {
+      "get": {
+        "operationId": "auth_whoami",
+        "parameters": [
+          {
+            "description": "How grant.spaces[].id is spelled: compact (default) is the short space reference; full is the whole <cid>.<replicationKey> id, and the spelling to store outside this API",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "For an all-spaces grant: list the current live spaces in grant.spaces. Default false, the count alone",
+            "in": "query",
+            "name": "spaces",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Get API key details",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v2/schemas/ops/{op}": {
+      "get": {
+        "operationId": "get_op_schema",
+        "parameters": [
+          {
+            "description": "Op name: set_properties, set_type, update_block, replace_subtree, insert_blocks, move_block, delete_block, replace_text, set_cell, update_view, insert_view, move_view, delete_view, add_items, remove_items",
+            "in": "path",
+            "name": "op",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Get an edit operation schema",
+        "tags": [
+          "Schemas"
+        ]
+      }
+    },
+    "/v2/spaces": {
+      "get": {
+        "operationId": "list_spaces",
+        "parameters": [
+          {
+            "description": "compact (default) is the short space reference; full is the whole <cid>.<replicationKey> id, and the spelling to store outside this API",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Items to skip",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items to return",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "List spaces",
+        "tags": [
+          "Spaces"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}": {
+      "get": {
+        "operationId": "get_space",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "compact (default) is the short space reference; full is the whole <cid>.<replicationKey> id, and the spelling to store outside this API",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Get a space",
+        "tags": [
+          "Spaces"
+        ]
+      },
+      "patch": {
+        "operationId": "update_space",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Validate and report without committing",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "compact (default) is the short space reference; full is the whole <cid>.<replicationKey> id, and the spelling to store outside this API",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replay guard: the same key with the same body replays the stored response",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSpaceRequest"
+              }
+            }
+          },
+          "description": "The fields to change",
+          "required": true
+        },
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Update a space",
+        "tags": [
+          "Spaces"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/chats/{chat_id}/messages/stream": {
+      "get": {
+        "operationId": "stream_chat_messages",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat id, from GET /v2/spaces/{space_id}/chats",
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Messages in the opening window",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 25,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keepalive cadence in seconds",
+            "in": "query",
+            "name": "heartbeat",
+            "schema": {
+              "default": 30,
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Resume from this chat state id",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Stream chat messages",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/files": {
+      "post": {
+        "operationId": "upload_file",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Validate and report without committing",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "description": "names the stored object; omit to keep the name the source gives"
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 4096
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Upload a file",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/files/{file_id}/content": {
+      "get": {
+        "operationId": "download_file",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "File or icon id",
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Image variant width; zero selects the original",
+            "in": "query",
+            "name": "width",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Byte range",
+            "in": "header",
+            "name": "Range",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Previously received ETag",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag or modification date for a range request",
+            "in": "header",
+            "name": "If-Range",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Get file content",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/objects/{object_id}": {
+      "delete": {
+        "operationId": "delete_object",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Object id, from POST /v2/spaces/{space_id}/search or GET /v2/spaces/{space_id}/objects",
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Delete for good instead of moving to the Bin (default false)",
+            "in": "query",
+            "name": "permanent",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Probe deletability without writing",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Delete an object",
+        "tags": [
+          "Objects"
+        ]
+      },
+      "get": {
+        "operationId": "get_object",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Object id, from POST /v2/spaces/{space_id}/search or GET /v2/spaces/{space_id}/objects",
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subset of properties,blocks (default both)",
+            "in": "query",
+            "name": "include",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return the outline instead of full blocks: every block's indent/id/type plus its text truncated to 80 runes",
+            "in": "query",
+            "name": "outline",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Return only this block's subtree",
+            "in": "query",
+            "name": "block",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "compact (default) is the edit shape, where minted block ids relabel to short suffixes; full is the export shape, with full ids everywhere, and the shape to send back. Object references are full and inline in both.",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "anyblock (default) or md",
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Get an object",
+        "tags": [
+          "Objects"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_object",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Object id, from POST /v2/spaces/{space_id}/search or GET /v2/spaces/{space_id}/objects",
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The etag the object must still carry",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Validate and report without committing",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "ID spelling in created_blocks and created_views",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "default": "compact",
+              "enum": [
+                "compact",
+                "full"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Create select options for names the property does not hold yet (default false: an unmatched name is refused)",
+            "in": "query",
+            "name": "create_missing_options",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ops": {
+                    "description": "applied in order as one edit, and if any one is refused none is applied. Each op's members, schema and example come from GET /v2/schemas/ops/{op} with its op name",
+                    "items": {
+                      "properties": {
+                        "op": {
+                          "enum": [
+                            "set_properties",
+                            "set_type",
+                            "update_block",
+                            "replace_subtree",
+                            "insert_blocks",
+                            "move_block",
+                            "delete_block",
+                            "replace_text",
+                            "set_cell",
+                            "update_view",
+                            "insert_view",
+                            "move_view",
+                            "delete_view",
+                            "add_items",
+                            "remove_items"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 512,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "ops"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Ops envelope, an array of ops applied as one edit",
+          "required": true
+        },
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Update an object",
+        "tags": [
+          "Objects"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/objects/{object_id}/restore": {
+      "post": {
+        "operationId": "restore_object",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Object id, such as the one a delete_object receipt returned",
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Check the restore without writing",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Restore an object",
+        "tags": [
+          "Objects"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/search": {
+      "post": {
+        "operationId": "search_space",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Items to skip",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items to return",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "not": {
+                  "properties": {
+                    "filter": {
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "filter",
+                    "filters"
+                  ]
+                },
+                "properties": {
+                  "fields": {
+                    "description": "property keys to include per row, as an array such as [\"status\",\"due_date\"]; the list reads take the same array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "filter": {
+                    "description": "compact filter string (grammar on kind filters), an alternative to the structured filters array; a body sends at most one of the two",
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  "filters": {
+                    "description": "structured filter nodes (schema kind filters), an alternative to the compact filter string; a body sends at most one of the two",
+                    "items": {
+                      "$ref": "#/components/schemas/FilterNode"
+                    },
+                    "maxItems": 50,
+                    "type": "array"
+                  },
+                  "query": {
+                    "description": "full-text query over object names and indexed content",
+                    "type": "string"
+                  },
+                  "sorts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ],
+                          "type": "string"
+                        },
+                        "empty_placement": {
+                          "enum": [
+                            "start",
+                            "end"
+                          ],
+                          "type": "string"
+                        },
+                        "property": {
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "property"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "type": {
+                    "description": "a type key: only objects of this type",
+                    "maxLength": 256,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Search request",
+          "required": true
+        },
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Search objects in a space",
+        "tags": [
+          "Search"
+        ]
+      }
+    },
+    "/v2/spaces/{space_id}/search/stream": {
+      "post": {
+        "operationId": "stream_space_search",
+        "parameters": [
+          {
+            "description": "Space id, from GET /v2/spaces",
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keepalive cadence in seconds",
+            "in": "query",
+            "name": "heartbeat",
+            "schema": {
+              "default": 30,
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "not": {
+                  "properties": {
+                    "filter": {
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "filter",
+                    "filters"
+                  ]
+                },
+                "properties": {
+                  "fields": {
+                    "description": "property keys to include per row, as an array such as [\"status\",\"due_date\"]; the list reads take the same array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "filter": {
+                    "description": "compact filter string (grammar on kind filters), an alternative to the structured filters array; a body sends at most one of the two",
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  "filters": {
+                    "description": "structured filter nodes (schema kind filters), an alternative to the compact filter string; a body sends at most one of the two",
+                    "items": {
+                      "$ref": "#/components/schemas/FilterNode"
+                    },
+                    "maxItems": 50,
+                    "type": "array"
+                  },
+                  "query": {
+                    "description": "full-text query over object names and indexed content",
+                    "type": "string"
+                  },
+                  "sorts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ],
+                          "type": "string"
+                        },
+                        "empty_placement": {
+                          "enum": [
+                            "start",
+                            "end"
+                          ],
+                          "type": "string"
+                        },
+                        "property": {
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "property"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "type": {
+                    "description": "a type key: only objects of this type",
+                    "maxLength": 256,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Search request",
+          "required": true
+        },
+        "security": [
+          {
+            "bearerauth": []
+          }
+        ],
+        "summary": "Stream a space search",
+        "tags": [
+          "Search"
+        ]
+      }
+    },
+    "/v2/auth/challenges": {
+      "post": {
+        "operationId": "create_auth_challenge",
+        "parameters": [
+          {
+            "description": "The version of the API to use",
+            "in": "header",
+            "name": "Anytype-Version",
+            "required": true,
+            "schema": {
+              "default": "2025-11-08",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChallengeRequest"
+              }
+            }
+          },
+          "description": "The request body containing the app name",
+          "required": true
+        },
+        "summary": "Create a challenge",
+        "tags": [
+          "Auth"
+        ],
+        "security": []
+      }
+    },
+    "/v2/auth/api_keys": {
+      "post": {
+        "operationId": "create_api_key",
+        "parameters": [
+          {
+            "description": "The version of the API to use",
+            "in": "header",
+            "name": "Anytype-Version",
+            "required": true,
+            "schema": {
+              "default": "2025-11-08",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiKeyRequest"
+              }
+            }
+          },
+          "description": "The request body containing the challenge ID and code",
+          "required": true
+        },
+        "summary": "Create an API key",
+        "tags": [
+          "Auth"
+        ],
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateApiKeyRequest": {
+        "properties": {
+          "challenge_id": {
+            "description": "The challenge id associated with the previously displayed code",
+            "example": "GB6ZU3Y52UGUEQQCIJC33LM6XC",
+            "type": "string"
+          },
+          "code": {
+            "description": "The 4-digit code retrieved from Anytype Desktop app",
+            "example": "1234",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CreateChallengeRequest": {
+        "properties": {
+          "app_name": {
+            "description": "The name of the app that is requesting the challenge",
+            "example": "anytype_mcp",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilterNode": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "filters": {
+                "items": {
+                  "$ref": "#/components/schemas/FilterNode"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              "operator": {
+                "enum": [
+                  "and",
+                  "or"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "operator",
+              "filters"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "condition": {
+                "enum": [
+                  "equal",
+                  "not_equal",
+                  "greater",
+                  "less",
+                  "greater_or_equal",
+                  "less_or_equal",
+                  "contains",
+                  "not_contains",
+                  "in",
+                  "not_in",
+                  "empty",
+                  "not_empty",
+                  "all_in",
+                  "not_all_in",
+                  "exact_in",
+                  "not_exact_in",
+                  "exists"
+                ],
+                "type": "string"
+              },
+              "date_preset": {
+                "enum": [
+                  "yesterday",
+                  "today",
+                  "tomorrow",
+                  "last_week",
+                  "current_week",
+                  "next_week",
+                  "last_month",
+                  "current_month",
+                  "next_month",
+                  "number_of_days_ago",
+                  "number_of_days_now",
+                  "last_year",
+                  "current_year",
+                  "next_year"
+                ],
+                "type": "string"
+              },
+              "include_time": {
+                "type": "boolean"
+              },
+              "property": {
+                "maxLength": 256,
+                "type": "string"
+              },
+              "value": {
+                "description": "leaf value. A select or multi_select takes option names, never ids. A date takes unix seconds; where the filter is stored (a query's views, update_view) it also takes a date string such as 2026-08-01 or 2026-08-01T09:00:00Z, converted on write, while search takes a date string only in the compact filter string"
+              }
+            },
+            "required": [
+              "property",
+              "condition"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "UpdateSpaceRequest": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { defineSchema } from "convex/server";
 import { aiTables } from "./ai/tables";
+import { anytypeTables } from "./anytype/tables";
 import { calendarTables } from "./calendar/tables";
 import { healthTables } from "./health/tables";
 import { noteTables } from "./notes/tables";
@@ -15,4 +16,5 @@ export default defineSchema({
   ...placesTables,
   ...aiTables,
   ...noteTables,
+  ...anytypeTables,
 });

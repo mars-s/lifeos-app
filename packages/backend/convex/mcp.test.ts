@@ -79,6 +79,8 @@ describe("the server", () => {
     const listed = await rpc(t, reader, "tools/list", {});
     const names = (listed.body.result.tools as { name: string }[]).map((each) => each.name).toSorted();
     expect(names).toEqual([
+      "anytype_operations",
+      "anytype_read",
       "find_related",
       "get_day_plan",
       "get_note",
@@ -137,6 +139,9 @@ const sampleArgs: Record<string, Record<string, unknown>> = {
   list_notes: {},
   search_notes: { query: "thesis" },
   get_note: { noteId: "nothing" },
+  anytype_operations: {},
+  anytype_read: { operation: "list_spaces" },
+  anytype_write: { operation: "search_space", params: { space_id: "nothing" } },
 };
 
 describe("owner refusal", () => {

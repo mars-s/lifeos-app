@@ -19,6 +19,7 @@
     "./features": "./shared/features.ts",
     "./ai": "./shared/ai.ts",
     "./recurrence": "./shared/recurrence.ts",
+    "./anytype": "./shared/anytype.ts",
     "./types": {
       "types": "./shared/types.ts"
     },
