@@ -8,6 +8,7 @@ import { endFocusOnClosedTask } from "./focus";
 import { followCompletion } from "./recurrence";
 import { keyAfter, lastTaskOrder, load, parseDeadline, parseEstimate, parseParent, parseWhen, plannerChange } from "./model";
 import { vParent, vWhen, type Parent } from "./tables";
+import { whenIn } from "../../shared/plan";
 
 const MAX_SELECTION = 500;
 
@@ -91,7 +92,7 @@ export const move = plannerChange({
         perTask((task) => {
           if (sameParent(task.parent, valid)) return {};
           order = keyAfter(order);
-          return { parent: valid, order };
+          return { parent: valid, order, when: whenIn(valid, task.when) };
         }),
       ),
     );

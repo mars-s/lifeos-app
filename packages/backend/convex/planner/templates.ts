@@ -18,6 +18,7 @@ import {
   snapshotTask,
 } from "./shape";
 import { vParent, vWhen, type Parent } from "./tables";
+import { whenIn } from "../../shared/plan";
 
 const TEMPLATE_LIMIT = 200;
 
@@ -94,7 +95,7 @@ export const createTask = plannerChange({
     ]);
     const home: Parent = template.parent.kind === "loose" ? given : yield* reading((ctx) => liveHome(ctx, template.parent));
     const taskId = yield* changing((ctx, record) =>
-      createFromShape(ctx, record, template, { when: validWhen, date: scheduledDate(validWhen) ?? day, parent: home }),
+      createFromShape(ctx, record, template, { when: whenIn(home, validWhen), date: scheduledDate(validWhen) ?? day, parent: home }),
     );
     return { taskId };
   }),

@@ -2,6 +2,7 @@ import { generateKeyBetween } from "fractional-indexing";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { formatMinutes } from "../estimate";
+import { whenIn } from "../plan";
 import type { PlannerTask } from "../types";
 import type { ChangeFn } from "./change";
 import type { AreaColour } from "./colours";
@@ -285,11 +286,12 @@ export const taskActions = (change: ChangeFn, task: PlannerTask, today: string, 
         apply: onTask((current) => ({
           ...current,
           parent: target.parent,
+          when: whenIn(target.parent, current.when),
           area: target.area,
           project: target.project,
           context: target.parent.kind === "loose" ? undefined : target.title,
         })),
-        revert: onTask((current) => ({ ...current, parent: task.parent, area: task.area, project: task.project, context: task.context })),
+        revert: onTask((current) => ({ ...current, parent: task.parent, when: task.when, area: task.area, project: task.project, context: task.context })),
         slot,
       }),
 

@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { api } from "@lifeos/backend/api";
 import type { PlannerTask } from "@lifeos/backend/types";
+import { whenIn } from "@lifeos/backend/plan";
 import { formatMinutes } from "@/components/lifeos/format";
 import { haptic } from "@/lib/haptics";
 import { LINGER_MS } from "@/lib/motion-tokens";
@@ -98,6 +99,7 @@ export const useSelectionActions = (today: string) => {
           apply: patchTasks(idsOf(tasks), (task) => ({
             ...task,
             parent: target.parent,
+            when: whenIn(target.parent, task.when),
             area: target.area,
             project: target.project,
             context: target.parent.kind === "loose" ? undefined : target.title,

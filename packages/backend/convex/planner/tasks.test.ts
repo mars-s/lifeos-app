@@ -258,6 +258,39 @@ test("row returns one Task as the lists show it, wherever it sits, and null once
   expect(await s.t.query(api.planner.tasks.row, { taskId: s.taskId })).toBeNull();
 });
 
+describe("leaving the Inbox", () => {
+  const inboxTitles = async (s: Setup) => (await s.t.query(api.planner.lists.inbox, {})).tasks.map((task) => task.title);
+
+  test("moving an Inbox Task into an Area takes it out of the Inbox to Anytime, and undo puts it back", async () => {
+    const s = await setup();
+    const { activityId } = unwrap(await s.t.mutation(api.planner.tasks.move, { taskId: s.taskId, parent: { kind: "area", areaId: s.area } }));
+    expect((await s.card()).when).toEqual({ kind: "anytime" });
+    expect(await inboxTitles(s)).toEqual([]);
+    unwrap(await s.t.mutation(api.platform.undo.undo, { activityId: activityId! }));
+    expect(await s.card()).toMatchObject({ when: { kind: "inbox" }, parent: { kind: "loose" } });
+  });
+
+  test("moving a scheduled Task keeps its When, and moving back out of an Area does not return it to the Inbox", async () => {
+    const s = await setup();
+    const today = { kind: "scheduled", date: "2026-12-04", evening: false } as const;
+    unwrap(await s.t.mutation(api.planner.tasks.setWhen, { taskId: s.taskId, when: today }));
+    unwrap(await s.t.mutation(api.planner.tasks.move, { taskId: s.taskId, parent: { kind: "project", projectId: s.project } }));
+    expect((await s.card()).when).toEqual(today);
+    unwrap(await s.t.mutation(api.planner.tasks.setWhen, { taskId: s.taskId, when: { kind: "anytime" } }));
+    unwrap(await s.t.mutation(api.planner.tasks.move, { taskId: s.taskId, parent: { kind: "loose" } }));
+    expect((await s.card()).when).toEqual({ kind: "anytime" });
+  });
+
+  test("moving a selection out of the Inbox and creating a Task inside an Area both land in Anytime", async () => {
+    const s = await setup();
+    unwrap(await s.t.mutation(api.planner.selection.move, { taskIds: [s.taskId], parent: { kind: "area", areaId: s.area } }));
+    expect((await s.card()).when).toEqual({ kind: "anytime" });
+    const { taskId } = unwrap(await s.t.mutation(api.planner.tasks.create, { title: "Read paper", parent: { kind: "project", projectId: s.project } }));
+    expect((await s.t.query(api.planner.tasks.card, { taskId }))!.when).toEqual({ kind: "anytime" });
+    expect(await inboxTitles(s)).toEqual([]);
+  });
+});
+
 test("reorder moves a Task between its neighbours and refuses a malformed Order Key", async () => {
   const t = await newBackend();
   const ids = [];

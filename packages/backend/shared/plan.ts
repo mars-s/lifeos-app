@@ -4,6 +4,9 @@ export type DayPlanMark = { readonly date: string; readonly order: string };
 
 type Planned = { readonly _id: string; readonly plan?: DayPlanMark | undefined };
 
+export const whenIn = <When extends { readonly kind: string }>(parent: { readonly kind: string }, when: When) =>
+  when.kind === "inbox" && parent.kind !== "loose" ? ({ kind: "anytime" } as const) : when;
+
 export const DEFAULT_BLOCK_MINUTES = 30;
 export const BLOCK_STEP_MINUTES = 15;
 export const MAX_DROPPED_BLOCK_MINUTES = 4 * 60;

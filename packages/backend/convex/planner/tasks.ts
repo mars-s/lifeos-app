@@ -24,6 +24,7 @@ import { requestTrip } from "../places/trips";
 import { requestSuggestion } from "./smartEstimates";
 import { followCompletion } from "./recurrence";
 import { parseNewPlace, placeOnDay } from "./plan";
+import { whenIn } from "../../shared/plan";
 import { enrich } from "./rows";
 import { vParent, vWhen } from "./tables";
 import type { IsoDate } from "../../shared/date";
@@ -92,7 +93,7 @@ export const create = plannerChange({
       record.insert("tasks", {
         title,
         notes: args.notes ?? "",
-        when,
+        when: whenIn(parent, when),
         ...(deadline ? { deadline } : {}),
         ...(estimateMinutes ? { estimateMinutes } : {}),
         parent,
@@ -188,12 +189,12 @@ export const move = plannerChange({
   action: "task.move",
   args: { taskId: v.id("tasks"), parent: vParent, order: v.optional(v.string()) },
   handler: ({ taskId, parent, order }) =>
-    edit(taskId, () =>
+    edit(taskId, (task) =>
       Effect.gen(function* () {
         const validParent = yield* parseParent(parent);
         const key =
           order === undefined ? keyAfter(yield* reading((ctx) => lastTaskOrder(ctx, parent))) : yield* Effect.fromResult(parseOrder(order));
-        return { parent: validParent, order: key };
+        return { parent: validParent, order: key, when: whenIn(validParent, task.when) };
       }),
     ),
 });
