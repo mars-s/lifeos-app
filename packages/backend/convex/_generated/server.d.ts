@@ -38,6 +38,7 @@ type Env = {
   readonly OPENCODE_GO_API_KEY: string | undefined;
   readonly OURA_CLIENT_ID: string | undefined;
   readonly OURA_CLIENT_SECRET: string | undefined;
+  readonly OURA_REFRESH_TOKEN: string | undefined;
   readonly SITE_URL: string;
 };
 

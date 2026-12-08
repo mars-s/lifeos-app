@@ -27,6 +27,8 @@ export const vRecordRef = v.union(
   v.object({ table: v.literal("smartBlocks"), id: v.id("smartBlocks") }),
   v.object({ table: v.literal("focusPlan"), id: v.id("focusPlan") }),
   v.object({ table: v.literal("memories"), id: v.id("memories") }),
+  v.object({ table: v.literal("documents"), id: v.id("documents") }),
+  v.object({ table: v.literal("documentShares"), id: v.id("documentShares") }),
 );
 
 export const vActor = v.union(

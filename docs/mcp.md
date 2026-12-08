@@ -25,6 +25,11 @@ Ids come from the read tools. Dates are `YYYY-MM-DD`. Times are in Avi's time zo
 | `list_smart_blocks` | Smart Blocks on a date and the `days` after it (max 14): window, repeat, filters, and how many Work Blocks fill each |
 | `preview_smart_block_fill` | Which Tasks would fill one Smart Block occurrence, with times, size source and a reason each, what stays, what is freed and what was skipped. Writes nothing. `exclude` and `prefer` take Task ids |
 | `recent_activity` | Recent changes, newest first, with the actor, the Agent Run, what they touched and whether they were undone. Filter by `runId`, page with `cursor` |
+| `read_oura` | One page of an Oura collection (`sleep`, `daily_readiness`, `daily_activity`, `heartrate`, and the rest of the v2 user collection). `personal_info` takes no dates. Heart rate is one day. Other collections take `startDate` and `endDate`, at most 30 days apart. `nextToken` continues a page. Sensitive: do not publish it |
+| `read_oura_status` | Whether Oura is connected, the granted scopes, and the last sleep sync. Not a health record and not a webhook check |
+| `list_artifacts` | Metadata for the latest 100 document snapshots. No bodies and no public links |
+| `read_artifact` | One private document, including its body. Does not publish a link |
+| `list_artifact_shares` | The latest 100 links for one document, with active, expired and revoked status |
 | `anytype_operations` | The Anytype API operations LifeOS forwards: name, method, path, summary and params. With `operation`, that one in full, with param descriptions and its JSON body schema. See Anytype below |
 | `anytype_read` | Runs one Anytype `GET` operation with `{ operation, params }` and returns Anytype's status and JSON body |
 
@@ -49,6 +54,9 @@ Ids come from the read tools. Dates are `YYYY-MM-DD`. Times are in Avi's time zo
 | `create_smart_block` | A Smart Block on a date, `start` and `end` as HH:mm, optional Area, Project and Label filters and a repeat. It starts empty | `smartBlocks.create` |
 | `accept_smart_block_fill` | Works out the same fill as the preview and places its Work Blocks inside the block in one change | `smartBlocks.fill` |
 | `undo` | Undo one of this connection's changes, one of its runs, or its current run | `platform/undo` |
+| `create_artifact` | Save a private immutable document. `requestId` is reused after a timeout. Same content returns the same document. Different content with the same id is refused | `documents.create` |
+| `share_artifact` | Publish one document. The link does not expire unless `expiresAt` is set. Anyone with the URL can read it. `label` is a private note, not an identity check | `documents.share` |
+| `revoke_artifact_share` | Disable one link. The document and any other links stay | `documents.revoke` |
 | `anytype_write` | Runs one Anytype `POST`, `PATCH` or `DELETE` operation with `{ operation, params, body }`. Not undoable from LifeOS | None: Anytype makes the change |
 
 `When` is written the way the tools read it back: `inbox`, `anytime`, `someday`, `today`, `tomorrow` or a date, with ` evening` for This Evening.
@@ -71,9 +79,28 @@ A bad id, date, When or Label name comes back as a tool error that says what to 
 | `convex/anytype/bridge.ts` | The owner functions the Mac app calls: `pending`, `claim`, `finish` and `publishCatalogue` |
 | `convex/anytype/model.ts` | Which operations are never forwarded, and how a call becomes a request |
 | `convex/platform/access.ts` | `agentQuery` and `agentMutation`, the guard every tool goes through |
+| `convex/health/reads.ts` | `read_oura` and `read_oura_status` |
+| `convex/health/filesystem.ts` | The `oura://` resources mcpfs mounts |
+| `convex/documents/agentTools.ts` | The document tools |
+| `convex/documents/documents.ts` | Create, share, revoke, and the public lookup |
 | `convex/mcp.test.ts` | Every tool through real MCP HTTP calls |
 
 A new Module adds its tools in its own `agentReads.ts` or `agentWrites.ts` and spreads them into `tools` in `convex/mcp.ts`.
+
+## Oura files
+
+`read_oura` is the tool. The same deployment also advertises MCP resources so [OpenAI mcpfs](https://github.com/openai/mcpfs) can mount them as files. `resources/list` includes `oura://status`, `oura://personal_info`, and one file per collection per day for the last 16 days in Australia/Melbourne, for example `oura://sleep/2026-12-08`. mcpfs shows that file at `resources/oura/sleep/2026-12-08`. Opening it fetches that day from Oura. A day that is not in the list can still be read with `resources/read` or `read_oura`.
+
+```sh
+MCPFS_BEARER_TOKEN="<apiKey>" mcpfs-fusefs mount https://curious-pigeon-412.ap-southeast-2.convex.site/mcp /tmp/lifeos
+cat /tmp/lifeos/resources/oura/status
+```
+
+Use an `https://` mount. mcpfs sends the bearer token in the clear over `http://`.
+
+## Documents
+
+`create_artifact` stores the snapshot in Convex. `share_artifact` returns a URL on the Convex site, `https://<deployment>.convex.site/s/<64 hex chars>`. The link does not expire unless `expiresAt` is a future timestamp. The page strips scripts, event handlers, remote images and embeds. Convex HTTP routes have no HEAD method, so the page is GET only.
 
 ## Anytype
 
@@ -176,6 +203,9 @@ The page (`apps/web/src/components/connect-page.tsx`):
 | `MCP_CONSENT_URL` | Optional. Defaults to `${SITE_URL}/connect` | Not needed |
 | `LIFEOS_OWNER_GITHUB_ID` | Avi's GitHub id | Yes |
 | `LIFEOS_OWNER_USER_ID` | Optional. Defaults to `owner` | Not needed |
+| `OURA_CLIENT_ID` | Oura application client id. Required before Connect Oura or a live Oura read | Set on the deployment, never in git |
+| `OURA_CLIENT_SECRET` | Oura application client secret | Set on the deployment, never in git |
+| `OURA_REFRESH_TOKEN` | Optional. Existing Oura refresh token. The first read imports it into `ouraConnection` | Set on the deployment, never in git |
 
 If the web app ever gets a public HTTPS host, set `MCP_CONSENT_URL` to `https://<host>/connect` and add the host to `SITE_URL`. Then connecting works from any device, not only the Mac.
 

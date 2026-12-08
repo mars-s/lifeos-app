@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import { api, internal } from "../_generated/api";
 import { newBackend, newSignedOutBackend, unwrap, type Backend } from "../backend.test-utils";
 import { healthDaysFrom, usualSleep } from "./model";
-import { OURA_API, OURA_TOKEN_URL } from "./oura";
+import { OURA_API, OURA_SCOPES, OURA_TOKEN_URL } from "./oura";
 
 const SYDNEY = "Australia/Sydney";
 const TODAY = "2026-11-19";
@@ -262,7 +262,7 @@ describe("connecting Oura", () => {
       response_type: "code",
       client_id: "lifeos-client",
       redirect_uri: "https://lifeos-test.convex.site/oura/callback",
-      scope: "daily",
+      scope: OURA_SCOPES,
       code_challenge_method: "S256",
     });
     expect(url.searchParams.get("state")).toMatch(/^[\w-]{32}$/);

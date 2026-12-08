@@ -43,7 +43,7 @@ The changes inside one Activity row, in order. Each holds enough to invert itsel
 | --- | --- |
 | `activityId` | `Id<"activity">` |
 | `seq` | Position inside the action |
-| `entity` | Record reference (any Entity Reference, an `entityLinks` row, or a setting row: `calendars`, `workingHours`, `dayPlans`, `features`, `taskTrips`), a `templates` row or a `recurrenceRules` row |
+| `entity` | Record reference (any Entity Reference, an `entityLinks` row, or a setting row: `calendars`, `workingHours`, `dayPlans`, `features`, `taskTrips`), a `templates` row, a `recurrenceRules` row, a `documents` row or a `documentShares` row |
 | `change` | `insert { after }`, `patch { before, after }` or `delete { before }`. `before` and `after` hold only the changed fields. |
 
 | Index | Serves |
@@ -563,8 +563,9 @@ One row per Connect in flight: `state`, the PKCE `verifier`, `expiresAt` (10 min
 
 ### How Oura lands
 
-- **Connect.** `health/oura:connect` (an `ownerMutation`) writes a state row and returns Oura's authorise URL with the `daily` scope, the state and an S256 PKCE challenge. Oura sends Avi back to `https://<deployment>.convex.site/oura/callback`, which takes the state, trades the code (with the verifier) for tokens, stores them and queues a sync. Connect and Sync now are `ownerMutation`s, not `changeMutation`s: they touch credentials, not Avi's data, and Activity must never hold a token.
+- **Connect.** `health/oura:connect` (an `ownerMutation`) writes a state row and returns Oura's authorise URL with the scopes `personal daily heartrate workout tag session spo2`, the state and an S256 PKCE challenge. Oura sends Avi back to `https://<deployment>.convex.site/oura/callback`, which takes the state, trades the code (with the verifier) for tokens, stores them and queues a sync. Connect and Sync now are `ownerMutation`s, not `changeMutation`s: they touch credentials, not Avi's data, and Activity must never hold a token. A deployment can also set `OURA_REFRESH_TOKEN`. The first `read_oura` call, or the first open of an `oura://` file, exchanges that refresh token once and stores the rotated pair on `ouraConnection`. Sleep sync keeps using that row.
 - **Sync.** `health/oura:sync` (an internal action) runs from the cron at quarter past every fourth hour, after a connect, and from **Sync now** (`health/oura:syncNow`). It refreshes the token when it has under five minutes left, then reads `sleep`, `daily_sleep` and `sleep_time` from 16 days back to tomorrow and upserts one `healthDays` row per day. An expected failure (not set up, not connected, token refused, Oura refused access, rate limit, Oura down, a body it cannot read) is a tagged error (`health/errors.ts`) stored on `ouraConnection.sync` by its wire form. Rows already there stay.
+- **Live reads.** `read_oura` and the `oura://` resources fetch a collection straight from Oura and do not write `healthDays`. HRV is in `sleep` and `daily_readiness`. Heart rate is one calendar day. Other collections take at most 30 days.
 
 ### The Sleep Window
 
@@ -587,6 +588,24 @@ One row per Connect in flight: `state`, the PKCE `verifier`, `expiresAt` (10 min
 - `usual`: from the usual pattern (Usual Wake, the median night's sleep). Coming days, and today or a past day with no recorded night.
 - A curve has `points` (`minute` on the wall clock of `timeZone`, past 1440 after midnight, and `level` 0 to 1) at wake, every quarter hour, and bedtime; `wake`, `bedtime` (Oura's bedtime window start, or Usual Bedtime, `bedtimeFrom` says which), `peak` and `dip` windows, `low` (a night under 6 hours, or a low overall estimate), and `reading` (`asleepMinutes` and `readiness` on a solid day, `debtMinutes` over the last 14 nights, `nights`, and `syncedAt`).
 - A day only uses nights up to itself (up to today for coming days), so a past day shows the estimate it started with.
+
+## Documents module (`convex/documents`)
+
+Immutable document snapshots an agent can save and, when asked, publish. Nothing here is a note: notes stay on Avi's devices. A snapshot does not change after it is saved. To correct one, save another and revoke the old links.
+
+### `documents`
+
+One row per snapshot. `requestId` is the idempotency key. `fingerprint` is the SHA-256 of that request. The same `requestId` with the same content returns the same row. A different body is refused. `title` (at most 200 characters), `summary` (at most 1,000), `format` (`markdown` or `html`), `body` (at most 140,000 UTF-8 bytes) and `createdAt`.
+
+Index: `by_request` (`requestId`).
+
+### `documentShares`
+
+One row per public link. `documentId`, its own `requestId` and `fingerprint`, a 256-bit hex `token`, a private `label` (at most 100 characters, not an access check), `createdAt`, optional `expiresAt` (absent means the link does not expire) and optional `revokedAt`.
+
+Indexes: `by_request`, `by_token` (the public page), `by_document`.
+
+`documents.create`, `documents.share` and `documents.revoke` are `changeMutation`s (`document.create`, `document.share`, `document.revokeShare`), so they record Activity and can be undone. The public page is `GET /s/<token>` on the Convex site. It serves sanitised HTML, or one generic 404 when the token is missing, expired or revoked.
 
 ## Places module (`convex/places`)
 

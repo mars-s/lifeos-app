@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { asWire } from "../../shared/result";
 import { OuraUnauthorised } from "./errors";
-import { Oura, OuraToken } from "./oura";
+import { Oura, OuraToken, OURA_SCOPES } from "./oura";
 
 type Asked = { url: string; method: string; authorization: string | undefined; body: string };
 
@@ -45,7 +45,7 @@ describe("the Oura boundary on a canned HttpClient", () => {
       const tokens = yield* Oura.use((oura) => oura.exchange({ grant_type: "refresh_token", refresh_token: "r1" })).pipe(
         Effect.provide(answering([{ body: { access_token: "a2", refresh_token: "r2", expires_in: 3600 } }], asked)),
       );
-      expect(tokens).toStrictEqual({ accessToken: "a2", refreshToken: "r2", expiresAt: 1_000_000 + 3_600_000, scope: "daily" });
+      expect(tokens).toStrictEqual({ accessToken: "a2", refreshToken: "r2", expiresAt: 1_000_000 + 3_600_000, scope: OURA_SCOPES });
       expect(asked).toHaveLength(1);
       expect(asked[0]?.method).toBe("POST");
       expect(new URLSearchParams(asked[0]?.body)).toEqual(
