@@ -29,6 +29,7 @@ These public functions do not go through the builders, on purpose:
 - The MCP component's functions in `convex/mcp.ts` (`getAuthRequest`, `findAuthRequest`, `authorize`, `listConnections`, `revokeConnection`, `createApiKey`). The component checks each call with `getUserId`, which returns the owner id only for the owner's Convex Auth session (it runs the internal query `platform/access:isOwner`).
 - The `/auth/iphone` and `/auth/mac` HTTP routes in `convex/http.ts`. They read no data. Each redirects to `lifeos://auth` with the same query string, for the iPhone and packaged Mac sign-ins below.
 - The `/oura/callback` HTTP route. Oura sends the browser there after consent, without a Convex session, so it trusts only a one-use `state` that the owner-only `health/oura:connect` wrote less than 10 minutes earlier, and the PKCE verifier stored beside it. It returns no data.
+- The `/s/<token>` HTTP route. A document share link is a 256-bit bearer token with no expiry unless one was set. The page returns the sanitised snapshot, or the same generic 404 for a missing, expired or revoked link. It does not require a session.
 
 ## What Avi sets up once
 
@@ -75,6 +76,7 @@ The deployment already has `LIFEOS_OWNER_GITHUB_ID` (71009876, the id of `mars-s
 
 | `OURA_CLIENT_ID` | The Oura API application's client id. Optional: without it and the secret, Connect Oura says Oura is not set up | No |
 | `OURA_CLIENT_SECRET` | The Oura API application's client secret | Yes |
+| `OURA_REFRESH_TOKEN` | Optional. A refresh token from an existing Oura grant. The first Oura read imports it into `ouraConnection` and keeps later rotations there | Yes |
 | `OPENAI_API_KEY` | Optional fallback OpenAI key for Smart Estimates. A key saved in Settings wins over it | Yes |
 | `LIFEOS_SECRETS_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Seals API keys saved in Settings. Without it Settings says "Secrets are not set up on this LifeOS". Changing it makes saved keys unreadable, so save them again | Yes |
 

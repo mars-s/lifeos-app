@@ -20,7 +20,7 @@ import {
 import { healthDaysFrom, OuraPage } from "./model";
 import { vHealthDay, vOuraError, type HealthDay, type OuraError } from "./tables";
 
-export const OURA_SCOPES = "daily";
+export const OURA_SCOPES = "personal daily heartrate workout tag session spo2";
 export const OURA_AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
 export const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
 export const OURA_API = "https://api.ouraring.com/v2/usercollection";
@@ -85,6 +85,7 @@ export class Oura extends Context.Service<
   {
     exchange(grant: Readonly<Record<string, string>>): Effect.Effect<Tokens, OuraFailure>;
     collection(name: CollectionName, start: IsoDate, end: IsoDate): Effect.Effect<ReadonlyArray<unknown>, OuraFailure, OuraToken>;
+    page(name: string, params: Readonly<Record<string, string>>): Effect.Effect<{ data: readonly unknown[]; nextToken?: string }, OuraFailure, OuraToken>;
   }
 >()("lifeos/health/Oura") {
   static readonly layerNoDeps = Layer.effect(
@@ -118,26 +119,31 @@ export class Oura extends Context.Service<
         } satisfies Tokens;
       });
 
-      const collection = Effect.fn("Oura.collection")(function* (name: CollectionName, start: IsoDate, end: IsoDate) {
+      const page = Effect.fn("Oura.page")(function* (name: string, params: Readonly<Record<string, string>>) {
         const token = yield* OuraToken;
+        const request = HttpClientRequest.get(`${OURA_API}/${name}`).pipe(
+          HttpClientRequest.setUrlParams(params),
+          HttpClientRequest.setHeader("user-agent", USER_AGENT),
+          HttpClientRequest.bearerToken(Redacted.value(token)),
+        );
+        const body = yield* send(request, false);
+        const decoded = yield* decodePage(body).pipe(Effect.mapError(() => new OuraInvalidResponse()));
+        return { data: decoded.data, ...(decoded.next_token ? { nextToken: decoded.next_token } : {}) };
+      });
+
+      const collection = Effect.fn("Oura.collection")(function* (name: CollectionName, start: IsoDate, end: IsoDate) {
         const collected: unknown[] = [];
         let next: string | undefined;
         for (let pages = 0; pages < MAX_PAGES; pages += 1) {
-          const request = HttpClientRequest.get(`${OURA_API}/${name}`).pipe(
-            HttpClientRequest.setUrlParams({ start_date: start, end_date: end, ...(next ? { next_token: next } : {}) }),
-            HttpClientRequest.setHeader("user-agent", USER_AGENT),
-            HttpClientRequest.bearerToken(Redacted.value(token)),
-          );
-          const body = yield* send(request, false);
-          const page = yield* decodePage(body).pipe(Effect.mapError(() => new OuraInvalidResponse()));
-          collected.push(...page.data);
-          next = page.next_token;
+          const got = yield* page(name, { start_date: start, end_date: end, ...(next ? { next_token: next } : {}) });
+          collected.push(...got.data);
+          next = got.nextToken;
           if (!next) break;
         }
         return collected;
       });
 
-      return Oura.of({ exchange, collection });
+      return Oura.of({ exchange, collection, page });
     }),
   );
 
@@ -145,7 +151,7 @@ export class Oura extends Context.Service<
 
   static readonly layerTest = (canned: {
     tokens?: Tokens;
-    collections?: Partial<Record<CollectionName, ReadonlyArray<unknown>>>;
+    collections?: Partial<Record<string, ReadonlyArray<unknown>>>;
     failure?: OuraFailure;
   }) =>
     Layer.succeed(
@@ -156,6 +162,8 @@ export class Oura extends Context.Service<
             ? Effect.fail(canned.failure)
             : Effect.succeed(canned.tokens ?? { accessToken: "test-access", refreshToken: "test-refresh", expiresAt: 0, scope: OURA_SCOPES }),
         collection: (name) => (canned.failure ? Effect.fail(canned.failure) : Effect.succeed(canned.collections?.[name] ?? [])),
+        page: (name) =>
+          canned.failure ? Effect.fail(canned.failure) : Effect.succeed({ data: canned.collections?.[name] ?? [] }),
       }),
     );
 }
@@ -334,6 +342,21 @@ export const recordFailure = internalMutation({
 const latestAccessToken = Effect.fn("oura.latestAccessToken")(function* (current: Doc<"ouraConnection">) {
   const latest = yield* storedConnection();
   return latest && latest.refreshToken !== current.refreshToken ? latest.accessToken : null;
+});
+
+export const authorisedToken = Effect.fn("oura.authorisedToken")(function* () {
+  let current = yield* storedConnection();
+  if (!current) {
+    const refresh = env.OURA_REFRESH_TOKEN;
+    if (!refresh) return yield* new OuraNotConnected();
+    const oura = yield* Oura;
+    const tokens = yield* oura.exchange({ grant_type: "refresh_token", refresh_token: refresh });
+    yield* saveTokens(tokens);
+    current = yield* storedConnection();
+    if (!current) return yield* new OuraNotConnected();
+  }
+  const now = yield* Clock.currentTimeMillis;
+  return yield* freshAccessToken(current, now);
 });
 
 const freshAccessToken = Effect.fn("oura.freshAccessToken")(function* (current: Doc<"ouraConnection">, now: number) {
